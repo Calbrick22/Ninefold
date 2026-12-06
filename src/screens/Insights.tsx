@@ -15,11 +15,12 @@ import {
   targetRate,
   windowFrom,
 } from '../lib/scoring'
-import { daysBetween, fromKey, toKey } from '../lib/dates'
+import { daysBetween, diffDays, fromKey, toKey } from '../lib/dates'
 import { pct, scoreColor } from '../lib/color'
 import type { DayKey, Habit } from '../db/types'
 import { Card, FreqBadge, PageHeader, Segmented } from '../components/ui'
 import { Sheet } from '../components/Sheet'
+import { NfIcon } from '../lib/icons'
 import { CheckIcon, ChevronLeft, ChevronRight, CloseIcon, FlameIcon } from '../components/Icons'
 
 const stagger = (i: number) => ({
@@ -331,7 +332,7 @@ function WeeklyReview() {
     .filter((x): x is { t: (typeof targets)[number]; r: number } => x.r !== null)
     .sort((a, b) => b.r - a.r)
   const best = rated[0]
-  const weakest = rated.length > 1 ? rated[rated.length - 1] : undefined
+  const weakest = rated.length > 1 && rated[rated.length - 1].r < rated[0].r ? rated[rated.length - 1] : undefined
   const missed = mostMissed(scoring, from, today, today)
   const rows = [
     { k: 'Strongest target', v: best ? best.t.title : '—', s: best?.r },
@@ -366,9 +367,10 @@ function WeeklyReview() {
 // ── Per-target breakdown ───────────────────────────────────────────────
 
 function TargetBreakdown() {
-  const { targets, scoring, today } = useAppData()
+  const { targets, scoring, today, settings } = useAppData()
   const [range, setRange] = useState<7 | 30 | 90>(30)
   const rows = targets.map((t) => ({ t, r: targetRate(scoring, t.id, windowFrom(today, range), today, today) }))
+  const daysOfData = settings.startedOn ? diffDays(today, settings.startedOn) + 1 : 0
   return (
     <Card>
       <div className="mb-4 flex items-center justify-between gap-3">
@@ -386,15 +388,22 @@ function TargetBreakdown() {
           />
         </div>
       </div>
+      {daysOfData > 0 && daysOfData < range && (
+        <p className="-mt-1 mb-3 text-xs text-muted">
+          Based on {daysOfData} {daysOfData === 1 ? 'day' : 'days'} of data so far.
+        </p>
+      )}
       <div className="flex flex-col gap-3.5">
         {rows.map(({ t, r }) => (
           <div key={t.id} title={`${t.title}: ${pct(r)}`}>
-            <div className="mb-1.5 flex items-baseline justify-between text-sm">
-              <span className="flex items-center gap-2 truncate font-medium">
-                {t.color && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: t.color }} />}
-                {t.title}
+            <div className="mb-1.5 flex items-center justify-between text-sm">
+              <span className="flex min-w-0 items-center gap-2 font-medium">
+                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg" style={{ color: t.color ?? 'var(--accent)', background: t.color ? `color-mix(in oklab, ${t.color} 18%, transparent)` : 'var(--accent-soft)' }}>
+                  <NfIcon name={t.icon} size={14} fallback="star" />
+                </span>
+                <span className="truncate">{t.title}</span>
               </span>
-              <span className="tabular pl-2 text-muted">{pct(r)}</span>
+              <span className={`tabular shrink-0 pl-2 ${r === null ? 'text-xs text-faint' : 'text-muted'}`}>{r === null ? 'No data yet' : pct(r)}</span>
             </div>
             <div className="h-2.5 overflow-hidden rounded-full bg-[var(--hairline)]">
               <motion.div

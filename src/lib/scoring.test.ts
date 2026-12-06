@@ -8,6 +8,8 @@ import {
   dailyScore,
   habitRate,
   habitStreak,
+  lastDays,
+  targetToday,
   mostMissed,
   periodHistory,
   periodProgress,
@@ -160,6 +162,11 @@ describe('rates', () => {
     const c = ctx([a], [ci('a', '2026-03-08'), ci('a', '2026-03-09')])
     expect(habitRate(c, a, '2026-03-08', '2026-03-10', '2026-03-10')).toBe(1)
   })
+  it('counts today fully once the nightly check-in is done', () => {
+    const c = ctx([habit('a'), habit('b')], [ci('a', '2026-03-10')], { notes: [{ date: '2026-03-10', doneAt: 1 }] })
+    expect(targetRate(c, 't1', '2026-03-10', '2026-03-10', '2026-03-10')).toBe(0.5)
+    expect(mostMissed(c, '2026-03-10', '2026-03-10', '2026-03-10')).toMatchObject({ habit: { id: 'b' }, missed: 1 })
+  })
   it('periodic rate only counts the running period once met', () => {
     const w = habit('w', 'weekly', { targetCount: 2 })
     const c = ctx([w], [ci('w', '2026-03-02')])
@@ -173,5 +180,18 @@ describe('rates', () => {
   it('finds the most-missed daily habit', () => {
     const c = ctx([habit('a'), habit('b')], [ci('a', '2026-03-09'), ci('a', '2026-03-10'), ci('b', '2026-03-10')])
     expect(mostMissed(c, '2026-03-09', '2026-03-10')).toMatchObject({ habit: { id: 'b' }, missed: 1, total: 2 })
+  })
+})
+
+describe('glance helpers', () => {
+  it('targetToday uses daily habits, else periodic progress', () => {
+    const c = ctx([habit('a'), habit('b'), habit('w', 'weekly', { targetCount: 2, targetId: 't2' })], [ci('a', '2026-03-10'), ci('w', '2026-03-09')])
+    expect(targetToday(c, 't1', '2026-03-10')).toBe(0.5)
+    expect(targetToday(c, 't2', '2026-03-10')).toBe(0.5)
+    expect(targetToday(c, 'none', '2026-03-10')).toBeNull()
+  })
+  it('lastDays marks inactive days as null', () => {
+    const c = ctx([habit('a', 'daily', { startDate: '2026-03-09' })], [ci('a', '2026-03-10')])
+    expect(lastDays(c, c.habits[0], '2026-03-10', 3)).toEqual([null, false, true])
   })
 })

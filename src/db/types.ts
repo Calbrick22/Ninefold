@@ -9,6 +9,8 @@ export interface Goal {
   description?: string
   /** Optional target date, YYYY-MM-DD. */
   targetDate?: DayKey
+  /** Icon name from lib/icons. */
+  icon?: string
   createdAt: number
 }
 
@@ -19,6 +21,8 @@ export interface Target {
   /** 0–7, clockwise slots around the centre (see lib/grid.ts). */
   position: number
   color?: string
+  /** Icon name from lib/icons. */
+  icon?: string
   archived: boolean
   /** Logical day the target was archived; it stops counting from this day. */
   archivedOn?: DayKey
@@ -84,4 +88,7 @@ export const DEFAULT_SETTINGS: Settings = {
 }
 
 export const MAX_TARGETS = 8
+
+/** Target colours, offered in the editor and assigned by default in slot order. */
+export const TARGET_COLORS = ['#2dd4bf', '#a78bfa', '#60a5fa', '#f472b6', '#fbbf24', '#fb923c', '#34d399', '#f87171']
 export const MAX_HABITS_PER_TARGET = 8

@@ -10,6 +10,8 @@ import { haptic } from '../lib/haptics'
 import { addCount, saveNote, setCount } from '../db/actions'
 import type { DayKey, Habit, Target } from '../db/types'
 import { Button } from '../components/ui'
+import { NfIcon } from '../lib/icons'
+import { hueGlass } from '../lib/tint'
 import { CheckIcon, ChevronLeft, ChevronRight, FlameIcon, MinusIcon, PlusIcon } from '../components/Icons'
 
 const MAX_BACK = 14
@@ -158,11 +160,11 @@ export function CheckInScreen() {
 function Group({ target, habits, date, today, index }: { target: Target; habits: Habit[]; date: DayKey; today: DayKey; index: number }) {
   return (
     <motion.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.05, type: 'spring', stiffness: 300, damping: 30 }}>
-      <h2 className="mb-2 flex items-center gap-2 px-1 text-[13px] font-semibold uppercase tracking-[0.12em] text-muted">
-        {target.color && <span className="h-2 w-2 rounded-full" style={{ background: target.color }} />}
+      <h2 className="mb-2 flex items-center gap-2 px-1 text-[13px] font-semibold uppercase tracking-[0.12em] text-muted" style={{ color: target.color }}>
+        <NfIcon name={target.icon} size={15} fallback="star" className="shrink-0" />
         {target.title}
       </h2>
-      <div className="glass overflow-hidden rounded-[22px]">
+      <div className="overflow-hidden rounded-[22px]" style={{ ...hueGlass(target.color), WebkitBackdropFilter: 'blur(22px)', backdropFilter: 'blur(22px)' }}>
         {habits.map((h, i) => (
           <div key={h.id} className={i ? 'border-t border-hairline' : ''}>
             {h.frequency === 'daily' ? <DailyRow habit={h} date={date} today={today} /> : <PeriodRow habit={h} date={date} today={today} />}

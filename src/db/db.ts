@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { CheckIn, DayNote, Goal, Habit, Settings, Target } from './types'
+import { TARGET_COLORS, type CheckIn, type DayNote, type Goal, type Habit, type Settings, type Target } from './types'
+import { guessIcon } from '../lib/suggestions'
 
 export class NinefoldDB extends Dexie {
   goals!: EntityTable<Goal, 'id'>
@@ -19,6 +20,24 @@ export class NinefoldDB extends Dexie {
       dayNotes: 'date',
       settings: 'id',
     })
+    // v2: targets get a colour and icon, goals an icon (filled in for existing data).
+    this.version(2)
+      .stores({})
+      .upgrade(async (tx) => {
+        await tx
+          .table<Target, string>('targets')
+          .toCollection()
+          .modify((t) => {
+            if (!t.color) t.color = TARGET_COLORS[t.position % TARGET_COLORS.length]
+            if (!t.icon) t.icon = guessIcon(t.title)
+          })
+        await tx
+          .table<Goal, string>('goals')
+          .toCollection()
+          .modify((g) => {
+            if (!g.icon) g.icon = guessIcon(g.title) ?? 'target'
+          })
+      })
   }
 }
 

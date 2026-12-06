@@ -29,6 +29,11 @@
   --tint-a1: 0.75;
   --tint-a2: 0.45;
   --tint-border-l: 0.7;
+  /* Target colour glass: strength of the colour at the top/bottom of the tile */
+  --hue-a1: 52%;
+  --hue-a2: 22%;
+  --hue-border: 55%;
+  --hue-glow: 30%;
   color-scheme: light;
 }
 
@@ -57,6 +62,10 @@
   --tint-a1: 0.3;
   --tint-a2: 0.12;
   --tint-border-l: 0.68;
+  --hue-a1: 34%;
+  --hue-a2: 9%;
+  --hue-border: 42%;
+  --hue-glow: 45%;
   color-scheme: dark;
 }
 

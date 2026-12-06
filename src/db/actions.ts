@@ -12,6 +12,8 @@ import {
   type Target,
 } from './types'
 import { logicalDay } from '../lib/dates'
+import { guessIcon } from '../lib/suggestions'
+import { TARGET_COLORS } from './types'
 
 export async function getSettings(): Promise<Settings> {
   return { ...DEFAULT_SETTINGS, ...((await db.settings.get('settings')) ?? {}) }
@@ -35,9 +37,10 @@ async function markStarted() {
 
 // ── Goal ────────────────────────────────────────────────────────────────
 
-export async function saveGoal(data: Pick<Goal, 'title' | 'description' | 'targetDate'>): Promise<Goal> {
+export async function saveGoal(data: Pick<Goal, 'title' | 'description' | 'targetDate' | 'icon'>): Promise<Goal> {
   const existing = await db.goals.toCollection().first()
-  const goal: Goal = existing ? { ...existing, ...data } : { id: uid(), createdAt: Date.now(), ...data }
+  const icon = data.icon ?? existing?.icon ?? guessIcon(data.title) ?? 'target'
+  const goal: Goal = existing ? { ...existing, ...data, icon } : { id: uid(), createdAt: Date.now(), ...data, icon }
   await db.goals.put(goal)
   await markStarted()
   return goal
@@ -55,10 +58,22 @@ export async function saveTarget(data: Partial<Target> & { title: string; positi
   const existing = id ? await db.targets.get(id) : undefined
   const target: Target = existing
     ? { ...existing, ...fields }
-    : { ...fields, id: uid(), goalId: goal.id, archived: false }
+    : {
+        ...fields,
+        id: uid(),
+        goalId: goal.id,
+        archived: false,
+        color: fields.color ?? (await nextColor()),
+        icon: fields.icon ?? guessIcon(fields.title),
+      }
   await db.targets.put(target)
   await markStarted()
   return target
+}
+
+async function nextColor(): Promise<string> {
+  const used = new Set((await db.targets.filter((t) => !t.archived).toArray()).map((t) => t.color))
+  return TARGET_COLORS.find((c) => !used.has(c)) ?? TARGET_COLORS[0]
 }
 
 export async function archiveTarget(id: string) {

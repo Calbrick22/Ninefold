@@ -5,16 +5,19 @@ import { format } from 'date-fns'
 import { useAppData } from '../hooks/useAppData'
 import { useLongPress } from '../hooks/useLongPress'
 import { CELL_OF_POSITION, POSITION_OF_CELL } from '../lib/grid'
-import { countOn, dailyScore, habitStreak, overallRate, periodProgress, targetRate, windowFrom } from '../lib/scoring'
+import { countOn, dailyScore, habitStreak, lastDays, overallRate, periodProgress, targetRate, targetToday, windowFrom } from '../lib/scoring'
 import { fromKey } from '../lib/dates'
-import { pct, scoreColor, scoreTint } from '../lib/color'
+import { pct } from '../lib/color'
+import { hueGlass, hueOrAccent } from '../lib/tint'
+import { NfIcon } from '../lib/icons'
+import { Rings } from '../components/Rings'
 import { moveHabit } from '../db/actions'
 import type { Habit, Target } from '../db/types'
 import { ProgressRing } from '../components/ProgressRing'
 import { EditSheets, type EditState } from '../components/EditSheets'
 import { PinchZoom } from '../components/PinchZoom'
 import { FreqBadge, PageHeader } from '../components/ui'
-import { CheckIcon, ChevronLeft, CollapseIcon, ExpandIcon, FlameIcon, PlusIcon } from '../components/Icons'
+import { CheckIcon, ChevronLeft, CollapseIcon, ExpandIcon, FlameIcon, PencilIcon, PlusIcon } from '../components/Icons'
 import { haptic } from '../lib/haptics'
 
 const spring = { type: 'spring', stiffness: 320, damping: 32 } as const
@@ -31,7 +34,12 @@ export function ChartScreen() {
     () => new Map(targets.map((t) => [t.id, targetRate(scoring, t.id, from7, today, today)])),
     [targets, scoring, from7, today],
   )
-  const goalRate = useMemo(() => overallRate(scoring, windowFrom(today, 30), today, today), [scoring, today])
+  // Overall habit health: every habit's completion over the rolling last 7 days.
+  const goalRate = useMemo(() => overallRate(scoring, from7, today, today), [scoring, from7, today])
+  const todayRates = useMemo(
+    () => new Map(targets.map((t) => [t.id, targetToday(scoring, t.id, today)])),
+    [targets, scoring, today],
+  )
   const targetAt = useMemo(() => new Map(targets.map((t) => [t.position, t])), [targets])
   const habitsOf = useMemo(() => {
     const m = new Map<string, Map<number, Habit>>()
@@ -88,10 +96,27 @@ export function ChartScreen() {
 
       {mode === 'overview' ? (
         <>
-          <div className="h-10">
-            <AnimatePresence>
+          <div className="min-h-12 pb-2">
+            <AnimatePresence mode="wait" initial={false}>
+              {!focus && goal?.title && (
+                <motion.button
+                  key="goal-pill"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={() => setEdit({ kind: 'goal' })}
+                  className="glass flex min-h-11 w-full items-center gap-3 rounded-2xl px-3.5 py-2 text-left"
+                >
+                  <NfIcon name={goal.icon} size={18} className="shrink-0 text-accent" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[10.5px] font-semibold uppercase tracking-[0.14em] text-muted">Goal</span>
+                    <span className="line-clamp-2 text-[14.5px] font-semibold leading-snug">{goal.title}</span>
+                  </span>
+                  <PencilIcon size={15} className="shrink-0 text-faint" />
+                </motion.button>
+              )}
               {focus && (
-                <motion.div className="flex items-center justify-between" initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }}>
+                <motion.div key="focus-bar" className="flex min-h-11 items-center justify-between" initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }}>
                   <button onClick={closeFocus} className="-ml-1 flex min-h-10 items-center gap-1 pr-3 text-sm font-medium text-accent">
                     <ChevronLeft size={18} /> All targets
                   </button>
@@ -114,6 +139,7 @@ export function ChartScreen() {
                     key={`block-${focus.id}`}
                     target={focus}
                     rate={targetRates.get(focus.id) ?? null}
+                    todayRate={todayRates.get(focus.id) ?? null}
                     habits={habitsOf.get(focus.id) ?? new Map()}
                     moving={moving}
                     onEditTarget={() => setEdit({ kind: 'target', position: focus.position, target: focus })}
@@ -133,9 +159,11 @@ export function ChartScreen() {
                   <Overview
                     key="overview"
                     goalTitle={goal?.title}
+                    goalIcon={goal?.icon}
                     goalRate={goalRate}
                     targetAt={targetAt}
                     rates={targetRates}
+                    todayRates={todayRates}
                     onGoal={() => setEdit({ kind: 'goal' })}
                     onTarget={(position, t) => (t ? setFocusId(t.id) : setEdit({ kind: 'target', position }))}
                   />
@@ -143,14 +171,15 @@ export function ChartScreen() {
               </AnimatePresence>
             </div>
           </LayoutGroup>
+          {targets.length > 0 && <RingKey />}
         </>
       ) : (
         <FullGrid
           goalTitle={goal?.title}
+          goalIcon={goal?.icon}
           goalRate={goalRate}
           targetAt={targetAt}
           habitsOf={habitsOf}
-          rates={targetRates}
           onEdit={setEdit}
         />
       )}
@@ -203,43 +232,52 @@ function CheckInButton({ done, doneCount, total }: { done: boolean; doneCount: n
 
 function Overview({
   goalTitle,
+  goalIcon,
   goalRate,
   targetAt,
   rates,
+  todayRates,
   onGoal,
   onTarget,
 }: {
   goalTitle?: string
+  goalIcon?: string
   goalRate: number | null
   targetAt: Map<number, Target>
   rates: Map<string, number | null>
+  todayRates: Map<string, number | null>
   onGoal: () => void
   onTarget: (position: number, t?: Target) => void
 }) {
   return (
     <motion.div className="absolute inset-0 grid grid-cols-3 grid-rows-3 gap-2.5" exit={{ opacity: 0, transition: { duration: 0.15 } }}>
       {Array.from({ length: 9 }, (_, cell) => {
-        if (cell === 4) return <GoalCell key="goal" title={goalTitle} rate={goalRate} onClick={onGoal} />
+        if (cell === 4) return <GoalCell key="goal" title={goalTitle} icon={goalIcon} rate={goalRate} onClick={onGoal} />
         const position = POSITION_OF_CELL[cell]!
         const t = targetAt.get(position)
         if (!t) return <AddCell key={`empty-${position}`} label="Target" onClick={() => onTarget(position)} index={cell} />
         const rate = rates.get(t.id) ?? null
+        const todayRate = todayRates.get(t.id) ?? null
         return (
           <motion.button
             key={t.id}
             layoutId={`block-${t.id}`}
             transition={spring}
             onClick={() => onTarget(position, t)}
-            className="relative flex flex-col justify-between overflow-hidden rounded-[22px] p-3 text-left"
-            style={tint(rate)}
+            className="relative flex flex-col justify-between overflow-hidden rounded-[22px] p-2.5 text-left"
+            style={hueGlass(t.color)}
             whileTap={{ scale: 0.96 }}
+            aria-label={`${t.title}: today ${pct(todayRate)}, last 7 days ${pct(rate)}`}
           >
-            <Accent color={t.color} />
-            <motion.span layout="position" className="line-clamp-3 text-[13.5px] font-semibold leading-tight">
-              {t.title}
+            <motion.span layout="position" className="flex items-start justify-between">
+              <span className="grid h-8 w-8 place-items-center rounded-xl" style={{ color: hueOrAccent(t.color), background: 'var(--cell)' }}>
+                <NfIcon name={t.icon} size={17} fallback="star" />
+              </span>
+              <TargetRings today={todayRate} week={rate} color={t.color} />
             </motion.span>
-            <motion.span layout="position" className="tabular text-[11px] font-medium text-muted" title="Completion over the last 7 days">
-              {pct(rate)} · 7d
+            <motion.span layout="position" className="min-w-0">
+              <span className="line-clamp-2 text-[13px] font-semibold leading-tight">{t.title}</span>
+              <span className="tabular mt-0.5 block text-[10.5px] font-medium text-muted">{pct(rate)} · 7d</span>
             </motion.span>
           </motion.button>
         )
@@ -248,20 +286,52 @@ function Overview({
   )
 }
 
-function GoalCell({ title, rate, onClick }: { title?: string; rate: number | null; onClick: () => void }) {
+function TargetRings({ today, week, color, size = 38 }: { today: number | null; week: number | null; color?: string; size?: number }) {
+  return (
+    <Rings
+      size={size}
+      stroke={size > 44 ? 6 : 4.5}
+      rings={[
+        { value: today, color: hueOrAccent(color), label: 'Today' },
+        { value: week, label: 'Last 7 days' },
+      ]}
+    />
+  )
+}
+
+function RingKey() {
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] text-muted">
+      <span className="flex items-center gap-1.5">
+        <svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" fill="none" stroke="var(--accent)" strokeWidth="2.5" /></svg>
+        Outer ring: today
+      </span>
+      <span className="flex items-center gap-1.5">
+        <svg width="12" height="12" aria-hidden="true">
+          <defs><linearGradient id="rk" x1="0" x2="1"><stop offset="0" stopColor="oklch(0.68 0.19 25)" /><stop offset="1" stopColor="oklch(0.68 0.17 150)" /></linearGradient></defs>
+          <circle cx="6" cy="6" r="4.5" fill="none" stroke="url(#rk)" strokeWidth="2.5" />
+        </svg>
+        Inner ring &amp; centre: last 7 days
+      </span>
+    </div>
+  )
+}
+
+function GoalCell({ title, icon, rate, onClick }: { title?: string; icon?: string; rate: number | null; onClick: () => void }) {
   return (
     <motion.button
       onClick={onClick}
       whileTap={{ scale: 0.96 }}
       className="glass relative grid place-items-center overflow-hidden rounded-[22px] p-2"
-      aria-label={title ? `Goal: ${title}. 30-day consistency ${pct(rate)}` : 'Set your goal'}
+      aria-label={title ? `Goal: ${title}. Habit health over the last 7 days ${pct(rate)}` : 'Set your goal'}
     >
-      <ProgressRing value={rate} size={200} stroke={7} className="absolute inset-1.5 h-[calc(100%-12px)] w-[calc(100%-12px)]" />
+      <ProgressRing value={rate} size={200} stroke={8} className="absolute inset-1.5 h-[calc(100%-12px)] w-[calc(100%-12px)]" />
       <span className="relative flex flex-col items-center px-3 text-center">
         {title ? (
           <>
-            <span className="line-clamp-3 text-[12.5px] font-bold leading-tight">{title}</span>
-            <span className="tabular mt-1 text-[10.5px] font-medium text-muted">{pct(rate)} · 30d</span>
+            <NfIcon name={icon} size={30} className="text-accent" />
+            <span className="tabular mt-1.5 text-[17px] font-bold leading-none">{pct(rate)}</span>
+            <span className="mt-0.5 text-[9.5px] font-medium uppercase tracking-[0.1em] text-muted">7-day health</span>
           </>
         ) : (
           <>
@@ -291,24 +361,12 @@ function AddCell({ label, onClick, index = 0, wiggle }: { label: string; onClick
   )
 }
 
-function Accent({ color }: { color?: string }) {
-  if (!color) return null
-  return <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full" style={{ background: color }} aria-hidden="true" />
-}
-
-function tint(rate: number | null): React.CSSProperties {
-  if (rate === null) return { background: 'var(--cell)', border: '1px solid var(--hairline)' }
-  return {
-    background: `linear-gradient(160deg, ${scoreTint(rate, '--tint-a1')}, ${scoreTint(rate, '--tint-a2')})`,
-    border: `1px solid ${scoreColor(rate, 0.45)}`,
-  }
-}
-
 // ── Target block: target + its habits ──────────────────────────────────
 
 function TargetBlock({
   target,
   rate,
+  todayRate,
   habits,
   moving,
   onEditTarget,
@@ -317,6 +375,7 @@ function TargetBlock({
 }: {
   target: Target
   rate: number | null
+  todayRate: number | null
   habits: Map<number, Habit>
   moving: string | null
   onEditTarget: () => void
@@ -330,7 +389,7 @@ function TargetBlock({
       layoutId={`block-${target.id}`}
       transition={spring}
       className="absolute inset-0 rounded-[26px] p-2"
-      style={{ ...tint(rate), borderRadius: 26 }}
+      style={{ ...hueGlass(target.color), borderRadius: 26 }}
     >
       <motion.div
         className="grid h-full w-full grid-cols-3 grid-rows-3 gap-2"
@@ -345,11 +404,16 @@ function TargetBlock({
                 key="centre"
                 onClick={onEditTarget}
                 whileTap={{ scale: 0.96 }}
-                className="glass relative flex flex-col items-center justify-center rounded-[18px] p-2 text-center"
+                className="relative flex flex-col items-center justify-center rounded-[18px] p-2 text-center"
+                style={hueGlass(target.color, true)}
+                aria-label={`Edit ${target.title}`}
               >
-                <Accent color={target.color} />
-                <span className="line-clamp-3 text-[13px] font-bold leading-tight">{target.title}</span>
-                <span className="tabular mt-1 text-[10.5px] text-muted">{pct(rate)} · 7d</span>
+                <span className="relative grid place-items-center">
+                  <TargetRings today={todayRate} week={rate} color={target.color} size={50} />
+                  <NfIcon name={target.icon} size={18} fallback="star" className="absolute" />
+                </span>
+                <span className="mt-1 line-clamp-2 text-[12px] font-bold leading-tight">{target.title}</span>
+                <span className="tabular text-[10px] text-muted">{pct(rate)} · 7d</span>
               </motion.button>
             )
           }
@@ -363,6 +427,8 @@ function TargetBlock({
               habit={h}
               index={order}
               streak={habitStreak(scoring, h, today)}
+              week={h.frequency === 'daily' ? lastDays(scoring, h, today) : undefined}
+              color={target.color}
               doneToday={h.frequency === 'daily' ? countOn(scoring, h.id, today) > 0 : periodProgress(scoring, h, today).met}
               progress={h.frequency === 'daily' ? undefined : periodProgress(scoring, h, today)}
               moving={!!moving}
@@ -381,6 +447,8 @@ function HabitCell({
   habit,
   index,
   streak,
+  week,
+  color,
   doneToday,
   progress,
   moving,
@@ -391,6 +459,8 @@ function HabitCell({
   habit: Habit
   index: number
   streak: number
+  week?: (boolean | null)[]
+  color?: string
   doneToday: boolean
   progress?: { count: number; target: number }
   moving: boolean
@@ -411,7 +481,7 @@ function HabitCell({
         if (consumeClick()) return
         onClick()
       }}
-      className={`tile relative flex select-none flex-col justify-between overflow-hidden rounded-[18px] p-2.5 text-left [-webkit-touch-callout:none] ${
+      className={`tile relative flex select-none flex-col justify-between overflow-hidden rounded-[18px] p-2 text-left [-webkit-touch-callout:none] ${
         moving && !picked ? 'wiggle' : ''
       } ${picked ? 'ring-2 ring-accent' : ''}`}
       aria-label={`${habit.title}, ${habit.frequency}, streak ${streak}${doneToday ? ', done' : ''}`}
@@ -422,6 +492,24 @@ function HabitCell({
         </span>
       )}
       <span className={`line-clamp-3 text-[12px] font-medium leading-snug ${doneToday ? 'pr-4' : ''}`}>{habit.title}</span>
+      <span className="flex flex-col gap-1.5">
+      {week ? (
+        <span className="flex gap-[3px]" aria-label={`Last 7 days: ${week.filter(Boolean).length} done`}>
+          {week.map((d, i) => (
+            <span
+              key={i}
+              className="h-[5px] flex-1 rounded-full"
+              style={{ background: d === null ? 'transparent' : d ? hueOrAccent(color) : 'var(--hairline)', border: d === null ? '1px dashed var(--hairline)' : undefined }}
+            />
+          ))}
+        </span>
+      ) : (
+        progress && (
+          <span className="h-[5px] overflow-hidden rounded-full bg-[var(--hairline)]">
+            <span className="block h-full rounded-full" style={{ width: `${Math.min(1, progress.count / progress.target) * 100}%`, background: hueOrAccent(color) }} />
+          </span>
+        )
+      )}
       <span className="flex items-center gap-1.5">
         <FreqBadge frequency={habit.frequency} />
         {progress && (
@@ -436,6 +524,7 @@ function HabitCell({
           </span>
         )}
       </span>
+      </span>
     </motion.button>
   )
 }
@@ -444,28 +533,29 @@ function HabitCell({
 
 function FullGrid({
   goalTitle,
+  goalIcon,
   goalRate,
   targetAt,
   habitsOf,
-  rates,
   onEdit,
 }: {
   goalTitle?: string
+  goalIcon?: string
   goalRate: number | null
   targetAt: Map<number, Target>
   habitsOf: Map<string, Map<number, Habit>>
-  rates: Map<string, number | null>
   onEdit: (s: EditState) => void
 }) {
   const blocks = Array.from({ length: 9 }, (_, block) => {
     const cells: ReactNode[] = []
+    const blockTarget = block === 4 ? undefined : targetAt.get(POSITION_OF_CELL[block]!)
     if (block === 4) {
       for (let cell = 0; cell < 9; cell++) {
         if (cell === 4) {
           cells.push(
             <MiniCell key={cell} strong onClick={() => onEdit({ kind: 'goal' })} style={{ background: 'var(--accent-soft)', border: '1px solid var(--accent)' }}>
-              {goalTitle || '+ Goal'}
-              <span className="tabular block text-[0.8em] text-muted">{pct(goalRate)}</span>
+              {goalTitle ? <NfIcon name={goalIcon} size={14} className="mx-auto text-accent" /> : '+ Goal'}
+              <span className="tabular block text-[0.9em] text-muted">{pct(goalRate)}</span>
             </MiniCell>,
           )
           continue
@@ -474,7 +564,7 @@ function FullGrid({
         const t = targetAt.get(p)
         cells.push(
           t ? (
-            <MiniCell key={cell} strong style={tint(rates.get(t.id) ?? null)} onClick={() => onEdit({ kind: 'target', position: p, target: t })}>
+            <MiniCell key={cell} strong style={hueGlass(t.color)} onClick={() => onEdit({ kind: 'target', position: p, target: t })}>
               {t.title}
             </MiniCell>
           ) : (
@@ -494,7 +584,8 @@ function FullGrid({
         }
         if (cell === 4) {
           cells.push(
-            <MiniCell key={cell} strong style={tint(rates.get(t.id) ?? null)} onClick={() => onEdit({ kind: 'target', position: tp, target: t })}>
+            <MiniCell key={cell} strong style={hueGlass(t.color, true)} onClick={() => onEdit({ kind: 'target', position: tp, target: t })}>
+              <NfIcon name={t.icon} size={11} fallback="star" className="mx-auto mb-[1px]" />
               {t.title}
             </MiniCell>,
           )
@@ -516,7 +607,11 @@ function FullGrid({
       }
     }
     return (
-      <div key={block} className={`grid grid-cols-3 grid-rows-3 gap-[2px] rounded-lg p-[2px] ${block === 4 ? 'bg-accent-soft' : ''}`}>
+      <div
+        key={block}
+        className="grid grid-cols-3 grid-rows-3 gap-[2px] rounded-lg p-[2px]"
+        style={block === 4 ? { background: 'var(--accent-soft)' } : blockTarget?.color ? { background: `color-mix(in oklab, ${blockTarget.color} var(--hue-a2), transparent)` } : undefined}
+      >
         {cells}
       </div>
     )

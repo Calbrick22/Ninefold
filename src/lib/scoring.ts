@@ -52,6 +52,14 @@ export function createContext(input: ScoringInput): ScoringContext {
   }
 }
 
+/**
+ * Is the day over for scoring? Past days always are. Today is "closed" once the
+ * nightly check-in is done; before that, today's unticked habits aren't counted as missed.
+ */
+export function isClosed(ctx: ScoringContext, day: DayKey, today: DayKey): boolean {
+  return day < today || !!ctx.notes.get(day)?.doneAt
+}
+
 export function countOn(ctx: ScoringContext, habitId: string, day: DayKey): number {
   return ctx.counts.get(habitId)?.get(day) ?? 0
 }
@@ -179,7 +187,7 @@ export function bestStreak(days: Set<DayKey>): number {
 
 /**
  * Completion rate of one habit over [from, to] (inclusive), or null with no data.
- * Daily: completed ÷ active days (today only counts once ticked).
+ * Daily: completed ÷ active days. Today counts once ticked, or fully once tonight's check-in is done.
  * Weekly/monthly: mean of min(count ÷ target, 1) over the periods overlapping the window.
  * The period containing `today` is still running, so it only counts once it is met.
  */
@@ -192,7 +200,7 @@ export function habitRate(ctx: ScoringContext, habit: Habit, from: DayKey, to: D
     for (const d of daysBetween(start, to)) {
       if (!isActiveOn(ctx, habit, d)) continue
       const ticked = countOn(ctx, habit.id, d) > 0
-      if (d >= today && !ticked) continue // today is still running
+      if (!ticked && !isClosed(ctx, d, today)) continue // today is still running
       total++
       if (ticked) done++
     }
@@ -256,11 +264,36 @@ export function mostMissed(ctx: ScoringContext, from: DayKey, to: DayKey, today:
     for (const d of daysBetween(from, to)) {
       if (!isActiveOn(ctx, h, d) || (ctx.startedOn && d < ctx.startedOn)) continue
       const ticked = countOn(ctx, h.id, d) > 0
-      if (d >= today && !ticked) continue
+      if (!ticked && !isClosed(ctx, d, today)) continue
       total++
       if (!ticked) missed++
     }
     if (missed > 0 && (!best || missed > best.missed)) best = { habit: h, missed, total }
   }
   return best
+}
+
+/**
+ * How far through today a target is: daily habits ticked ÷ due today. With no daily
+ * habits, the mean progress of its weekly/monthly habits in their current period.
+ */
+export function targetToday(ctx: ScoringContext, targetId: string, today: DayKey): number | null {
+  const hs = ctx.habits.filter((h) => h.targetId === targetId && isActiveOn(ctx, h, today))
+  const daily = hs.filter((h) => h.frequency === 'daily')
+  if (daily.length) return daily.filter((h) => countOn(ctx, h.id, today) > 0).length / daily.length
+  if (!hs.length) return null
+  return hs.reduce((a, h) => {
+    const p = periodProgress(ctx, h, today)
+    return a + Math.min(1, p.count / p.target)
+  }, 0) / hs.length
+}
+
+/** Whether a daily habit was ticked on each of the last `n` days (oldest first); null = not active. */
+export function lastDays(ctx: ScoringContext, habit: Habit, today: DayKey, n = 7): (boolean | null)[] {
+  const out: (boolean | null)[] = []
+  for (let i = n - 1; i >= 0; i--) {
+    const d = addDaysKey(today, -i)
+    out.push(isActiveOn(ctx, habit, d) && (!ctx.startedOn || d >= ctx.startedOn) ? countOn(ctx, habit.id, d) > 0 : null)
+  }
+  return out
 }

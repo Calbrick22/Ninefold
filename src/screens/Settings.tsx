@@ -17,6 +17,7 @@ import {
 } from '../db/actions'
 import type { ThemeMode } from '../db/types'
 import { isIOS, isStandalone, notificationsSupported } from '../lib/platform'
+import { buildReminderIcs } from '../lib/calendar'
 
 function Row({ title, hint, children }: { title: ReactNode; hint?: ReactNode; children?: ReactNode }) {
   return (
@@ -82,6 +83,25 @@ export function SettingsScreen() {
     await updateSettings({ reminderEnabled: true })
   }
 
+  const addToCalendar = () => {
+    const appUrl = `${location.origin}${import.meta.env.BASE_URL}#/checkin`
+    const ics = buildReminderIcs(settings.reminderTime, appUrl)
+    if (isIOS()) {
+      // iOS Safari hands text/calendar data URLs straight to the Calendar import sheet.
+      location.href = `data:text/calendar;charset=utf-8,${encodeURIComponent(ics)}`
+      return
+    }
+    const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'ninefold-checkin.ics'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    toast('Open the downloaded file to add the reminder to your calendar')
+  }
+
   const doExport = async () => {
     const data = await exportData()
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
@@ -144,48 +164,38 @@ export function SettingsScreen() {
           </div>
         </Section>
 
-        <Section title="Check-in">
-          <Row title="New day starts at" hint="Anything logged before this time counts towards the previous day, so late-night check-ins land on the right night.">
-            <select
+        <Section title="Nightly reminder">
+          <Row title="Remind me at" hint="When you'd like to do your check-in each night.">
+            <input
+              type="time"
+              aria-label="Reminder time"
               className="field !w-auto !py-2"
-              value={settings.dayCutoffHour}
-              onChange={(e) => updateSettings({ dayCutoffHour: Number(e.target.value) })}
-            >
-              {[0, 1, 2, 3, 4, 5, 6].map((h) => (
-                <option key={h} value={h}>
-                  {hourLabel(h)}
-                </option>
-              ))}
-            </select>
-          </Row>
-          <Row
-            title="Daily reminder"
-            hint={
-              iosBrowser
-                ? 'On iPhone, notifications only work once Ninefold is installed: tap Share → Add to Home Screen, open it from there, then turn this on.'
-                : !notificationsSupported()
-                  ? 'This browser does not support notifications.'
-                  : permission === 'denied'
-                    ? 'Notifications are blocked for this site. Allow them in your browser settings.'
-                    : 'Shown at this time if you have not checked in yet. With no server, it fires while Ninefold is open or running in the background.'
-            }
-          >
-            <Toggle
-              label="Daily reminder"
-              on={settings.reminderEnabled && permission === 'granted'}
-              onChange={toggleReminder}
+              value={settings.reminderTime}
+              onChange={(e) => e.target.value && updateSettings({ reminderTime: e.target.value, lastReminderOn: undefined })}
             />
           </Row>
-          {settings.reminderEnabled && permission === 'granted' && (
-            <Row title="Reminder time">
-              <input
-                type="time"
-                className="field !w-auto !py-2"
-                value={settings.reminderTime}
-                onChange={(e) => e.target.value && updateSettings({ reminderTime: e.target.value, lastReminderOn: undefined })}
-              />
-            </Row>
-          )}
+          <Row
+            title="Add to my calendar"
+            hint="The most reliable option: a repeating daily event with an alert at this time. It fires even when Ninefold is closed, and tapping it brings you back here."
+          >
+            <Button variant="subtle" className="!min-h-10 shrink-0 !px-4 text-sm" onClick={addToCalendar}>
+              Add
+            </Button>
+          </Row>
+          <Row
+            title="App notifications"
+            hint={
+              iosBrowser
+                ? 'On iPhone, notifications need Ninefold installed: tap Share → Add to Home Screen, open it from there, then turn this on.'
+                : !notificationsSupported()
+                  ? 'This browser does not support notifications. Use the calendar option instead.'
+                  : permission === 'denied'
+                    ? 'Notifications are blocked for this site. Allow them in your browser settings, or use the calendar option.'
+                    : 'Ninefold has no server, so this only fires while the app is open or still running in the background. Skipped if you have already checked in.'
+            }
+          >
+            <Toggle label="App notifications" on={settings.reminderEnabled && permission === 'granted'} onChange={toggleReminder} />
+          </Row>
         </Section>
 
         <Section title="Your data">
@@ -254,6 +264,26 @@ export function SettingsScreen() {
               ))}
             </>
           )}
+        </Section>
+
+        <Section title="Advanced">
+          <Row
+            title="New day starts at"
+            hint="Ticks made after midnight but before this time count towards the previous night, so a 1am check-in still lands on the right day. Most people never need to change this."
+          >
+            <select
+              className="field !w-auto !py-2"
+              aria-label="New day starts at"
+              value={settings.dayCutoffHour}
+              onChange={(e) => updateSettings({ dayCutoffHour: Number(e.target.value) })}
+            >
+              {[0, 1, 2, 3, 4, 5, 6].map((h) => (
+                <option key={h} value={h}>
+                  {hourLabel(h)}
+                </option>
+              ))}
+            </select>
+          </Row>
         </Section>
 
         <Section title="About">

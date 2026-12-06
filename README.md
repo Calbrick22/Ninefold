@@ -11,16 +11,20 @@ analytics. Everything is stored on your device in IndexedDB.
 ## Features
 
 - **Chart**: a 3×3 overview (goal + eight targets) that zooms into each target's
-  habits, plus the full 9×9 Mandala with pinch-to-zoom. Targets are tinted red to green
-  by their last 7 days, and the goal shows a 30-day consistency ring.
+  habits, plus the full 9×9 Mandala with pinch-to-zoom. Each target has its own icon
+  and colour-lit glass tile, with two rings: today (outer) and the last 7 days (inner,
+  red to green). The goal shows its icon inside a 7-day habit health ring, and each
+  habit shows a strip of its last 7 days.
+- **Suggestions**: offline ideas for targets (based on your goal) and habits (based on
+  the target), from a built-in library. Nothing is sent anywhere.
 - **Nightly check-in**: only today's habits, large tap targets, weekly and monthly
   progress (`2/3 this week`), an optional reflection, and back-filling up to 14 days.
 - **Day boundary**: anything logged before 4:00am counts towards the previous night.
   You can change the cutoff in Settings.
 - **Insights**: a month or year heatmap, a per-day breakdown, streaks, per-target
   bars over 7, 30 or 90 days, weekly and monthly habit history, and a weekly review.
-- **Settings**: Light, Dark or System theme, a daily reminder, JSON export and import,
-  archived items, and reset.
+- **Settings**: Light, Dark or System theme, a nightly reminder time (as a calendar
+  event and/or app notification), JSON export and import, archived items, and reset.
 - Works fully offline after the first visit, with a "New version available" prompt
   when an update ships.
 
@@ -88,10 +92,14 @@ later). Turn on **Daily reminder** in Settings from the installed app.
 
 ### About reminders
 
-Ninefold has no server, so it can't send push notifications. The daily reminder is
-shown by the app's service worker at the time you choose, as long as Ninefold is open
-or still running in the background. It is skipped if you have already checked in that
-night.
+Pick a time under **Settings → Nightly reminder**, then:
+
+- **Add to my calendar** (recommended) downloads a repeating daily calendar event with
+  an alert at that time. Your calendar app fires it reliably even when Ninefold is
+  closed, and the event links back to the check-in.
+- **App notifications** are shown by Ninefold's service worker. Ninefold has no server,
+  so these only fire while the app is open or still running in the background, and
+  are skipped if you've already checked in.
 
 ## How scores work
 
@@ -102,6 +110,10 @@ night.
   Sunday) or calendar month against their target, for example 3× per week.
 - A habit counts only from the day it was created. An archived habit stops counting
   from the day it was archived but keeps its history.
+- **Today** counts once you tick a habit, or fully once you tap Done on tonight's
+  check-in. Before that, unticked habits aren't counted as missed.
+- **7-day health** (the goal ring) is the average completion of every habit over the
+  last 7 days.
 - **Streaks**: today, or the current week or month, adds to a streak once it's done
   but never breaks one while there's still time left.
 - **Target and goal rates** average each habit's completion over the window. A

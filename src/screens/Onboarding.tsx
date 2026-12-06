@@ -4,7 +4,9 @@ import { useNavigate } from 'react-router-dom'
 import { saveGoal, saveTarget, updateSettings } from '../db/actions'
 import { useAppData } from '../hooks/useAppData'
 import { Button } from '../components/ui'
-import { CloseIcon, PlusIcon } from '../components/Icons'
+import { CloseIcon, PlusIcon, SparkIcon } from '../components/Icons'
+import { suggestTargets } from '../lib/suggestions'
+import { NfIcon } from '../lib/icons'
 import { MAX_TARGETS } from '../db/types'
 
 const slide = {
@@ -114,6 +116,28 @@ export function Onboarding() {
                     </AnimatePresence>
                   </div>
                   {names.length < MAX_TARGETS && (
+                    <div className="mt-5">
+                      <span className="mb-2 flex items-center gap-1.5 text-[13px] font-medium text-muted">
+                        <SparkIcon size={13} className="text-accent" /> {title.trim() ? 'Suggested for your goal' : 'Popular targets'}
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        {suggestTargets(title, names, 8).map((x) => (
+                          <motion.button
+                            key={x.name}
+                            layout
+                            whileTap={{ scale: 0.94 }}
+                            onClick={() => names.length < MAX_TARGETS && setNames([...names, x.name])}
+                            className="tile flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium"
+                          >
+                            <NfIcon name={x.icon} size={14} className="text-accent" />
+                            {x.name}
+                            <PlusIcon size={13} className="text-faint" />
+                          </motion.button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {names.length < MAX_TARGETS && (
                     <form
                       className="mt-4 flex gap-2"
                       onSubmit={(e) => {
@@ -121,7 +145,7 @@ export function Onboarding() {
                         addName()
                       }}
                     >
-                      <input className="field" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={`Target ${names.length + 1} of 8`} maxLength={60} autoFocus />
+                      <input className="field" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={`Or type your own (${names.length + 1} of 8)`} maxLength={60} />
                       <button type="submit" aria-label="Add target" className="tile grid h-[50px] w-[50px] shrink-0 place-items-center rounded-[14px] text-accent">
                         <PlusIcon />
                       </button>

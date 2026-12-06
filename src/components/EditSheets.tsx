@@ -3,10 +3,13 @@ import { Sheet } from './Sheet'
 import { Button, Segmented } from './ui'
 import { MinusIcon, PlusIcon } from './Icons'
 import { useFeedback } from './Feedback'
-import type { Frequency, Goal, Habit, Target } from '../db/types'
+import { TARGET_COLORS, type Frequency, type Goal, type Habit, type Target } from '../db/types'
+import { ICON_NAMES, NfIcon } from '../lib/icons'
+import { guessIcon, suggestHabits, suggestTargets, type HabitIdea } from '../lib/suggestions'
+import { useAppData } from '../hooks/useAppData'
+import { SparkIcon } from './Icons'
 import { archiveHabit, archiveTarget, deleteHabit, deleteTarget, saveGoal, saveHabit, saveTarget } from '../db/actions'
 
-export const TARGET_COLORS = ['#5eead4', '#a78bfa', '#60a5fa', '#f472b6', '#fbbf24', '#fb923c', '#34d399', '#f87171']
 
 export type EditState =
   | { kind: 'goal' }
@@ -32,16 +35,18 @@ function GoalSheet({ open, goal, onClose }: { open: boolean; goal?: Goal; onClos
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [targetDate, setTargetDate] = useState('')
+  const [icon, setIcon] = useState<string | undefined>()
   useEffect(() => {
     if (open) {
       setTitle(goal?.title ?? '')
       setDescription(goal?.description ?? '')
       setTargetDate(goal?.targetDate ?? '')
+      setIcon(goal?.icon)
     }
   }, [open, goal])
 
   const save = async () => {
-    await saveGoal({ title: title.trim(), description: description.trim() || undefined, targetDate: targetDate || undefined })
+    await saveGoal({ title: title.trim(), description: description.trim() || undefined, targetDate: targetDate || undefined, icon: icon ?? guessIcon(title) ?? 'target' })
     onClose()
   }
 
@@ -58,6 +63,7 @@ function GoalSheet({ open, goal, onClose }: { open: boolean; goal?: Goal; onClos
           <Label>Goal</Label>
           <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Run a marathon under 3:30" autoFocus />
         </label>
+        <IconPicker value={icon ?? guessIcon(title) ?? 'target'} onChange={setIcon} />
         <label>
           <Label>Why this matters (optional)</Label>
           <textarea className="field min-h-20 resize-none" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="The reason you'll come back to on hard days" />
@@ -84,20 +90,24 @@ function TargetSheet({
   onClose: () => void
 }) {
   const { confirm } = useFeedback()
+  const { goal, targets } = useAppData()
   const [title, setTitle] = useState('')
   const [color, setColor] = useState<string | undefined>()
+  const [icon, setIcon] = useState<string | undefined>()
   useEffect(() => {
     if (open) {
       setTitle(state?.target?.title ?? '')
-      setColor(state?.target?.color)
+      const used = new Set(targets.map((t) => t.color))
+      setColor(state?.target ? state.target.color : TARGET_COLORS.find((c) => !used.has(c)))
+      setIcon(state?.target?.icon)
     }
-  }, [open, state])
+  }, [open, state]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const target = state?.target
 
   const save = async () => {
     if (!state) return
-    await saveTarget({ id: target?.id, title: title.trim(), position: state.position, color })
+    await saveTarget({ id: target?.id, title: title.trim(), position: state.position, color, icon: icon ?? guessIcon(title) ?? 'star' })
     onClose()
   }
   const archive = async () => {
@@ -135,14 +145,25 @@ function TargetSheet({
           <Label>Target</Label>
           <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Endurance, Sleep, Mindset" autoFocus={!target} maxLength={60} />
         </label>
+        {!target && !title.trim() && (
+          <Suggestions
+            label={goal?.title ? 'Ideas for your goal' : 'Ideas'}
+            items={suggestTargets(goal?.title ?? '', targets.map((t) => t.title), 6).map((x) => ({ key: x.name, label: x.name, icon: x.icon }))}
+            onPick={(x) => {
+              setTitle(x.label)
+              setIcon(x.icon)
+            }}
+          />
+        )}
+        <IconPicker value={icon ?? guessIcon(title) ?? 'star'} onChange={setIcon} color={color} />
         <div>
-          <Label>Accent (optional)</Label>
+          <Label>Colour</Label>
           <div className="flex flex-wrap gap-2.5">
             <button
               type="button"
               onClick={() => setColor(undefined)}
-              aria-label="No accent"
-              className={`grid h-9 w-9 place-items-center rounded-full border border-hairline text-xs text-muted ${!color ? 'ring-2 ring-accent ring-offset-2 ring-offset-transparent' : ''}`}
+              aria-label="No colour"
+              className={`grid h-9 w-9 place-items-center rounded-full border border-hairline text-xs text-muted ${!color ? 'ring-2 ring-[var(--fg)] ring-offset-2 ring-offset-transparent' : ''}`}
             >
               —
             </button>
@@ -151,7 +172,7 @@ function TargetSheet({
                 key={c}
                 type="button"
                 onClick={() => setColor(c)}
-                aria-label={`Accent ${c}`}
+                aria-label={`Colour ${c}`}
                 className={`h-9 w-9 rounded-full ${color === c ? 'ring-2 ring-[var(--fg)] ring-offset-2 ring-offset-transparent' : ''}`}
                 style={{ background: c }}
               />
@@ -197,6 +218,10 @@ function HabitSheet({
     }
   }, [open, state])
   const habit = state?.habit
+  const { goal, allTargets, allHabits } = useAppData()
+  const targetTitle = allTargets.find((t) => t.id === state?.targetId)?.title ?? ''
+  const ideas: HabitIdea[] =
+    !habit && state ? suggestHabits(targetTitle, goal?.title ?? '', allHabits.filter((h) => h.targetId === state.targetId).map((h) => h.title)) : []
 
   const save = async () => {
     if (!state) return
@@ -237,6 +262,21 @@ function HabitSheet({
           <Label>Habit</Label>
           <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Stretch for 10 minutes" autoFocus={!habit} maxLength={80} />
         </label>
+        {!habit && !title.trim() && ideas.length > 0 && (
+          <Suggestions
+            label={`Ideas for ${targetTitle || 'this target'}`}
+            items={ideas.map((i) => ({
+              key: i.title,
+              label: i.frequency === 'daily' ? i.title : `${i.title} · ${i.count ?? 1}×/${i.frequency === 'weekly' ? 'wk' : 'mo'}`,
+              idea: i,
+            }))}
+            onPick={(x) => {
+              setTitle(x.idea!.title)
+              setFrequency(x.idea!.frequency)
+              setCount(x.idea!.count ?? 1)
+            }}
+          />
+        )}
         <div>
           <Label>How often</Label>
           <Segmented
@@ -281,5 +321,66 @@ function HabitSheet({
         {habit && <p className="text-center text-xs text-faint">Tip: long-press a habit on the chart to move it.</p>}
       </form>
     </Sheet>
+  )
+}
+
+function IconPicker({ value, onChange, color }: { value: string; onChange: (v: string) => void; color?: string }) {
+  return (
+    <div>
+      <Label>Icon</Label>
+      <div className="no-scrollbar -mx-1 grid max-h-[124px] grid-cols-8 gap-1.5 overflow-y-auto px-1 py-1">
+        {ICON_NAMES.map((n) => {
+          const active = n === value
+          return (
+            <button
+              key={n}
+              type="button"
+              aria-label={`Icon ${n}`}
+              aria-pressed={active}
+              onClick={() => onChange(n)}
+              className={`grid aspect-square place-items-center rounded-xl transition-colors ${active ? 'text-fg' : 'text-muted'}`}
+              style={
+                active
+                  ? { background: color ? `color-mix(in oklab, ${color} 35%, transparent)` : 'var(--accent-soft)', boxShadow: `inset 0 0 0 1.5px ${color ?? 'var(--accent)'}` }
+                  : { background: 'var(--cell)' }
+              }
+            >
+              <NfIcon name={n} size={19} />
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+interface SuggestionItem {
+  key: string
+  label: string
+  icon?: string
+  idea?: HabitIdea
+}
+
+function Suggestions({ label, items, onPick }: { label: string; items: SuggestionItem[]; onPick: (x: SuggestionItem) => void }) {
+  if (!items.length) return null
+  return (
+    <div>
+      <span className="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium text-muted">
+        <SparkIcon size={13} className="text-accent" /> {label}
+      </span>
+      <div className="flex flex-wrap gap-2">
+        {items.map((x) => (
+          <button
+            key={x.key}
+            type="button"
+            onClick={() => onPick(x)}
+            className="tile flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium"
+          >
+            {x.icon && <NfIcon name={x.icon} size={14} className="text-accent" />}
+            {x.label}
+          </button>
+        ))}
+      </div>
+    </div>
   )
 }
