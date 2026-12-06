@@ -1,0 +1,82 @@
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db } from '../db/db'
+import { DEFAULT_SETTINGS, type CheckIn, type DayKey, type DayNote, type Goal, type Habit, type Settings, type Target } from '../db/types'
+import { createContext as createScoring, type ScoringContext } from '../lib/scoring'
+import { logicalDay } from '../lib/dates'
+
+export interface AppData {
+  goal?: Goal
+  /** All targets, archived included. */
+  allTargets: Target[]
+  /** Live (non-archived) targets. */
+  targets: Target[]
+  /** All habits, archived included. */
+  allHabits: Habit[]
+  /** Live habits whose target is live too. */
+  habits: Habit[]
+  checkIns: CheckIn[]
+  notes: DayNote[]
+  settings: Settings
+  scoring: ScoringContext
+  /** Logical "today", honouring the day cutoff. */
+  today: DayKey
+}
+
+const Ctx = createContext<AppData | null>(null)
+
+/** Re-renders every minute so the logical day rolls over at the cutoff. */
+function useNow(intervalMs = 60_000) {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), intervalMs)
+    const onVisible = () => document.visibilityState === 'visible' && setNow(new Date())
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearInterval(id)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [intervalMs])
+  return now
+}
+
+export function AppDataProvider({ children, fallback }: { children: ReactNode; fallback: ReactNode }) {
+  const raw = useLiveQuery(async () => {
+    const [goal, allTargets, allHabits, checkIns, notes, settings] = await Promise.all([
+      db.goals.toCollection().first(),
+      db.targets.toArray(),
+      db.habits.toArray(),
+      db.checkIns.toArray(),
+      db.dayNotes.toArray(),
+      db.settings.get('settings'),
+    ])
+    return { goal, allTargets, allHabits, checkIns, notes, settings: { ...DEFAULT_SETTINGS, ...(settings ?? {}) } }
+  })
+  const now = useNow()
+
+  const value = useMemo<AppData | null>(() => {
+    if (!raw) return null
+    const targets = raw.allTargets.filter((t) => !t.archived).sort((a, b) => a.position - b.position)
+    const liveTargetIds = new Set(targets.map((t) => t.id))
+    const habits = raw.allHabits
+      .filter((h) => !h.archived && liveTargetIds.has(h.targetId))
+      .sort((a, b) => a.position - b.position)
+    const scoring = createScoring({
+      habits: raw.allHabits,
+      targets: raw.allTargets,
+      checkIns: raw.checkIns,
+      notes: raw.notes,
+      startedOn: raw.settings.startedOn,
+    })
+    return { ...raw, targets, habits, scoring, today: logicalDay(now, raw.settings.dayCutoffHour) }
+  }, [raw, now])
+
+  if (!value) return <>{fallback}</>
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+}
+
+export function useAppData(): AppData {
+  const v = useContext(Ctx)
+  if (!v) throw new Error('useAppData outside provider')
+  return v
+}

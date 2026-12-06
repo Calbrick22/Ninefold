@@ -1,0 +1,249 @@
+import { db, uid } from './db'
+import {
+  DEFAULT_SETTINGS,
+  MAX_HABITS_PER_TARGET,
+  type CheckIn,
+  type DayKey,
+  type DayNote,
+  type Frequency,
+  type Goal,
+  type Habit,
+  type Settings,
+  type Target,
+} from './types'
+import { logicalDay } from '../lib/dates'
+
+export async function getSettings(): Promise<Settings> {
+  return { ...DEFAULT_SETTINGS, ...((await db.settings.get('settings')) ?? {}) }
+}
+
+export async function updateSettings(patch: Partial<Settings>) {
+  const current = await getSettings()
+  await db.settings.put({ ...current, ...patch, id: 'settings' })
+  if (patch.theme) localStorage.setItem('ninefold-theme', patch.theme)
+}
+
+export async function today(): Promise<DayKey> {
+  const s = await getSettings()
+  return logicalDay(new Date(), s.dayCutoffHour)
+}
+
+async function markStarted() {
+  const s = await getSettings()
+  if (!s.startedOn) await updateSettings({ startedOn: await today() })
+}
+
+// ── Goal ────────────────────────────────────────────────────────────────
+
+export async function saveGoal(data: Pick<Goal, 'title' | 'description' | 'targetDate'>): Promise<Goal> {
+  const existing = await db.goals.toCollection().first()
+  const goal: Goal = existing ? { ...existing, ...data } : { id: uid(), createdAt: Date.now(), ...data }
+  await db.goals.put(goal)
+  await markStarted()
+  return goal
+}
+
+async function ensureGoal(): Promise<Goal> {
+  return (await db.goals.toCollection().first()) ?? saveGoal({ title: '' })
+}
+
+// ── Targets ─────────────────────────────────────────────────────────────
+
+export async function saveTarget(data: Partial<Target> & { title: string; position: number }): Promise<Target> {
+  const goal = await ensureGoal()
+  const { id, ...fields } = data
+  const existing = id ? await db.targets.get(id) : undefined
+  const target: Target = existing
+    ? { ...existing, ...fields }
+    : { ...fields, id: uid(), goalId: goal.id, archived: false }
+  await db.targets.put(target)
+  await markStarted()
+  return target
+}
+
+export async function archiveTarget(id: string) {
+  const t = await db.targets.get(id)
+  if (!t) return
+  await db.targets.update(id, { archived: true, archivedOn: await today() })
+}
+
+export async function restoreTarget(id: string) {
+  const t = await db.targets.get(id)
+  if (!t) return
+  const live = await db.targets.filter((x) => !x.archived).toArray()
+  const used = new Set(live.map((x) => x.position))
+  let position = t.position
+  if (used.has(position)) {
+    const free = [0, 1, 2, 3, 4, 5, 6, 7].find((p) => !used.has(p))
+    if (free === undefined) throw new Error('All 8 target slots are in use. Archive one first.')
+    position = free
+  }
+  await db.targets.update(id, { archived: false, archivedOn: undefined, position })
+}
+
+export async function deleteTarget(id: string) {
+  await db.transaction('rw', db.targets, db.habits, db.checkIns, async () => {
+    const habits = await db.habits.where('targetId').equals(id).toArray()
+    for (const h of habits) await db.checkIns.where('habitId').equals(h.id).delete()
+    await db.habits.where('targetId').equals(id).delete()
+    await db.targets.delete(id)
+  })
+}
+
+// ── Habits ──────────────────────────────────────────────────────────────
+
+export interface HabitInput {
+  id?: string
+  targetId: string
+  title: string
+  position: number
+  frequency: Frequency
+  targetCount: number
+}
+
+export async function saveHabit(data: HabitInput): Promise<Habit> {
+  const { id, ...fields } = data
+  const existing = id ? await db.habits.get(id) : undefined
+  const targetCount = data.frequency === 'daily' ? 1 : Math.max(1, Math.round(data.targetCount))
+  const habit: Habit = existing
+    ? { ...existing, ...fields, targetCount }
+    : {
+        ...fields,
+        id: uid(),
+        targetCount,
+        archived: false,
+        createdAt: Date.now(),
+        startDate: await today(),
+      }
+  await db.habits.put(habit)
+  await markStarted()
+  return habit
+}
+
+export async function archiveHabit(id: string) {
+  await db.habits.update(id, { archived: true, archivedOn: await today() })
+}
+
+export async function restoreHabit(id: string) {
+  const h = await db.habits.get(id)
+  if (!h) return
+  const live = await db.habits.where('targetId').equals(h.targetId).filter((x) => !x.archived).toArray()
+  const used = new Set(live.map((x) => x.position))
+  let position = h.position
+  if (used.has(position)) {
+    const free = Array.from({ length: MAX_HABITS_PER_TARGET }, (_, i) => i).find((p) => !used.has(p))
+    if (free === undefined) throw new Error('This target already has 8 habits. Archive one first.')
+    position = free
+  }
+  await db.habits.update(id, { archived: false, archivedOn: undefined, position })
+}
+
+export async function deleteHabit(id: string) {
+  await db.transaction('rw', db.habits, db.checkIns, async () => {
+    await db.checkIns.where('habitId').equals(id).delete()
+    await db.habits.delete(id)
+  })
+}
+
+/** Move a habit to another slot within its target, swapping with whatever is there. */
+export async function moveHabit(id: string, toPosition: number) {
+  await db.transaction('rw', db.habits, async () => {
+    const h = await db.habits.get(id)
+    if (!h || h.position === toPosition) return
+    const occupant = await db.habits
+      .where('targetId')
+      .equals(h.targetId)
+      .filter((x) => !x.archived && x.position === toPosition)
+      .first()
+    if (occupant) await db.habits.update(occupant.id, { position: h.position })
+    await db.habits.update(id, { position: toPosition })
+  })
+}
+
+// ── Check-ins ───────────────────────────────────────────────────────────
+
+export async function setCount(habitId: string, date: DayKey, count: number) {
+  const id = `${habitId}|${date}`
+  if (count <= 0) await db.checkIns.delete(id)
+  else await db.checkIns.put({ id, habitId, date, count } satisfies CheckIn)
+}
+
+export async function addCount(habitId: string, date: DayKey, delta: number) {
+  const current = (await db.checkIns.get(`${habitId}|${date}`))?.count ?? 0
+  await setCount(habitId, date, Math.max(0, current + delta))
+}
+
+export async function saveNote(date: DayKey, patch: Partial<DayNote>) {
+  const existing = await db.dayNotes.get(date)
+  await db.dayNotes.put({ ...(existing ?? {}), ...patch, date })
+}
+
+// ── Backup ──────────────────────────────────────────────────────────────
+
+export interface BackupFile {
+  app: 'ninefold'
+  version: 1
+  exportedAt: string
+  goals: Goal[]
+  targets: Target[]
+  habits: Habit[]
+  checkIns: CheckIn[]
+  dayNotes: DayNote[]
+  settings?: Settings
+}
+
+export async function exportData(): Promise<BackupFile> {
+  const [goals, targets, habits, checkIns, dayNotes, settings] = await Promise.all([
+    db.goals.toArray(),
+    db.targets.toArray(),
+    db.habits.toArray(),
+    db.checkIns.toArray(),
+    db.dayNotes.toArray(),
+    getSettings(),
+  ])
+  return { app: 'ninefold', version: 1, exportedAt: new Date().toISOString(), goals, targets, habits, checkIns, dayNotes, settings }
+}
+
+export function validateBackup(raw: unknown): BackupFile {
+  const b = raw as Partial<BackupFile>
+  if (!b || typeof b !== 'object' || b.app !== 'ninefold') throw new Error('This file is not a Ninefold backup.')
+  for (const k of ['goals', 'targets', 'habits', 'checkIns', 'dayNotes'] as const) {
+    if (!Array.isArray(b[k])) throw new Error(`Backup is missing "${k}".`)
+  }
+  return b as BackupFile
+}
+
+export async function importData(backup: BackupFile) {
+  const fallbackDay = await today()
+  const current = await getSettings()
+  await db.transaction('rw', [db.goals, db.targets, db.habits, db.checkIns, db.dayNotes, db.settings], async () => {
+    await Promise.all([db.goals.clear(), db.targets.clear(), db.habits.clear(), db.checkIns.clear(), db.dayNotes.clear()])
+    await db.goals.bulkPut(backup.goals)
+    await db.targets.bulkPut(backup.targets.map((t) => (t.archived && !t.archivedOn ? { ...t, archivedOn: fallbackDay } : t)))
+    await db.habits.bulkPut(
+      backup.habits.map((h) => ({
+        ...h,
+        startDate: h.startDate ?? logicalDay(new Date(h.createdAt ?? Date.now()), current.dayCutoffHour),
+        archivedOn: h.archived && !h.archivedOn ? fallbackDay : h.archivedOn,
+      })),
+    )
+    await db.checkIns.bulkPut(backup.checkIns.map((c) => ({ ...c, id: `${c.habitId}|${c.date}` })))
+    await db.dayNotes.bulkPut(backup.dayNotes)
+    await db.settings.put({ ...current, ...(backup.settings ?? {}), id: 'settings', onboarded: true })
+  })
+  if (backup.settings?.theme) localStorage.setItem('ninefold-theme', backup.settings.theme)
+}
+
+export async function resetAll() {
+  await db.transaction('rw', [db.goals, db.targets, db.habits, db.checkIns, db.dayNotes, db.settings], async () => {
+    await Promise.all([
+      db.goals.clear(),
+      db.targets.clear(),
+      db.habits.clear(),
+      db.checkIns.clear(),
+      db.dayNotes.clear(),
+      db.settings.clear(),
+    ])
+  })
+  localStorage.removeItem('ninefold-theme')
+}
