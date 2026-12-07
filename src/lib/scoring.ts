@@ -64,6 +64,16 @@ export function countOn(ctx: ScoringContext, habitId: string, day: DayKey): numb
   return ctx.counts.get(habitId)?.get(day) ?? 0
 }
 
+/** Times per period needed to count as done (daily habits can be 2×, 3× a day…). */
+export function targetOf(habit: Habit): number {
+  return Math.max(1, Math.round(habit.targetCount || 1))
+}
+
+/** Did a daily habit reach its target count on this day? */
+export function doneOn(ctx: ScoringContext, habit: Habit, day: DayKey): boolean {
+  return countOn(ctx, habit.id, day) >= targetOf(habit)
+}
+
 /** Is the habit counted on this day? (created on/before it, not yet archived) */
 export function isActiveOn(ctx: ScoringContext, habit: Habit, day: DayKey): boolean {
   if (day < habit.startDate) return false
@@ -87,7 +97,7 @@ export interface DayScore {
   score: number | null
 }
 
-/** Daily score: completed daily habits ÷ daily habits active that day. Weekly/monthly habits are excluded. */
+/** Daily score: daily habits that reached their target ÷ daily habits active that day. Weekly/monthly habits are excluded. */
 export function dailyScore(ctx: ScoringContext, day: DayKey): DayScore {
   if (ctx.startedOn && day < ctx.startedOn) return { done: 0, total: 0, score: null }
   let done = 0
@@ -95,7 +105,7 @@ export function dailyScore(ctx: ScoringContext, day: DayKey): DayScore {
   for (const h of ctx.habits) {
     if (h.frequency !== 'daily' || !isActiveOn(ctx, h, day)) continue
     total++
-    if (countOn(ctx, h.id, day) > 0) done++
+    if (doneOn(ctx, h, day)) done++
   }
   return { done, total, score: total ? done / total : null }
 }
@@ -119,22 +129,22 @@ export function progressFor(ctx: ScoringContext, habit: Habit, period: Period): 
   if (m) {
     for (const [d, c] of m) if (d >= period.start && d <= period.end) count += c
   }
-  const target = habit.frequency === 'daily' ? 1 : Math.max(1, habit.targetCount)
+  const target = targetOf(habit)
   return { period, count, target, met: count >= target }
 }
 
 /**
  * Current streak for a habit, as of `today`.
- * Daily: consecutive completed days. Weekly/monthly: consecutive periods that met the target.
+ * Daily: consecutive days on which the daily target (e.g. 2×) was reached. Weekly/monthly: consecutive periods that met the target.
  * The current day/period only adds to the streak once it is done; it never breaks it
  * (there is still time left).
  */
 export function habitStreak(ctx: ScoringContext, habit: Habit, today: DayKey): number {
   if (habit.frequency === 'daily') {
     let day = today
-    if (countOn(ctx, habit.id, day) === 0) day = addDaysKey(day, -1)
+    if (!doneOn(ctx, habit, day)) day = addDaysKey(day, -1)
     let n = 0
-    while (isActiveOn(ctx, habit, day) && countOn(ctx, habit.id, day) > 0) {
+    while (isActiveOn(ctx, habit, day) && doneOn(ctx, habit, day)) {
       n++
       day = addDaysKey(day, -1)
     }
@@ -199,7 +209,7 @@ export function habitRate(ctx: ScoringContext, habit: Habit, from: DayKey, to: D
     let total = 0
     for (const d of daysBetween(start, to)) {
       if (!isActiveOn(ctx, habit, d)) continue
-      const ticked = countOn(ctx, habit.id, d) > 0
+      const ticked = doneOn(ctx, habit, d)
       if (!ticked && !isClosed(ctx, d, today)) continue // today is still running
       total++
       if (ticked) done++
@@ -263,7 +273,7 @@ export function mostMissed(ctx: ScoringContext, from: DayKey, to: DayKey, today:
     let total = 0
     for (const d of daysBetween(from, to)) {
       if (!isActiveOn(ctx, h, d) || (ctx.startedOn && d < ctx.startedOn)) continue
-      const ticked = countOn(ctx, h.id, d) > 0
+      const ticked = doneOn(ctx, h, d)
       if (!ticked && !isClosed(ctx, d, today)) continue
       total++
       if (!ticked) missed++
@@ -280,7 +290,7 @@ export function mostMissed(ctx: ScoringContext, from: DayKey, to: DayKey, today:
 export function targetToday(ctx: ScoringContext, targetId: string, today: DayKey): number | null {
   const hs = ctx.habits.filter((h) => h.targetId === targetId && isActiveOn(ctx, h, today))
   const daily = hs.filter((h) => h.frequency === 'daily')
-  if (daily.length) return daily.filter((h) => countOn(ctx, h.id, today) > 0).length / daily.length
+  if (daily.length) return daily.reduce((a, h) => a + Math.min(1, countOn(ctx, h.id, today) / targetOf(h)), 0) / daily.length
   if (!hs.length) return null
   return hs.reduce((a, h) => {
     const p = periodProgress(ctx, h, today)
@@ -293,7 +303,7 @@ export function lastDays(ctx: ScoringContext, habit: Habit, today: DayKey, n = 7
   const out: (boolean | null)[] = []
   for (let i = n - 1; i >= 0; i--) {
     const d = addDaysKey(today, -i)
-    out.push(isActiveOn(ctx, habit, d) && (!ctx.startedOn || d >= ctx.startedOn) ? countOn(ctx, habit.id, d) > 0 : null)
+    out.push(isActiveOn(ctx, habit, d) && (!ctx.startedOn || d >= ctx.startedOn) ? doneOn(ctx, habit, d) : null)
   }
   return out
 }

@@ -5,7 +5,7 @@ import { format } from 'date-fns'
 import { useAppData } from '../hooks/useAppData'
 import { useLongPress } from '../hooks/useLongPress'
 import { CELL_OF_POSITION, POSITION_OF_CELL } from '../lib/grid'
-import { countOn, dailyScore, habitStreak, lastDays, overallRate, periodProgress, targetRate, targetToday, windowFrom } from '../lib/scoring'
+import { countOn, dailyScore, doneOn, habitStreak, lastDays, overallRate, periodProgress, targetOf, targetRate, targetToday, windowFrom } from '../lib/scoring'
 import { fromKey } from '../lib/dates'
 import { pct } from '../lib/color'
 import { hueGlass, hueOrAccent } from '../lib/tint'
@@ -152,9 +152,16 @@ export function ChartScreen() {
                       } else setEdit({ kind: 'habit', targetId: focus.id, position, habit })
                     }}
                     onToggle={(h) => {
-                      const ticked = countOn(scoring, h.id, today) > 0
-                      haptic(ticked ? 6 : [10, 40, 14])
-                      void setCount(h.id, today, ticked ? 0 : 1)
+                      const n = countOn(scoring, h.id, today)
+                      if (h.frequency === 'daily' && targetOf(h) > 1) {
+                        // Several times a day: each tap logs one more until the target is met; a tap after that resets.
+                        const met = n >= targetOf(h)
+                        haptic(met ? 6 : n + 1 >= targetOf(h) ? [10, 40, 14] : 10)
+                        void setCount(h.id, today, met ? 0 : n + 1)
+                        return
+                      }
+                      haptic(n > 0 ? 6 : [10, 40, 14])
+                      void setCount(h.id, today, n > 0 ? 0 : 1)
                     }}
                     onLongPress={(h) => {
                       haptic(15)
@@ -445,9 +452,10 @@ function TargetBlock({
               streak={habitStreak(scoring, h, today)}
               week={h.frequency === 'daily' ? lastDays(scoring, h, today) : undefined}
               color={target.color}
-              ticked={countOn(scoring, h.id, today) > 0}
+              ticked={h.frequency === 'daily' ? doneOn(scoring, h, today) : countOn(scoring, h.id, today) > 0}
+              partial={h.frequency === 'daily' && countOn(scoring, h.id, today) > 0 && !doneOn(scoring, h, today)}
               periodMet={h.frequency !== 'daily' && periodProgress(scoring, h, today).met}
-              progress={h.frequency === 'daily' ? undefined : periodProgress(scoring, h, today)}
+              progress={h.frequency === 'daily' && targetOf(h) === 1 ? undefined : periodProgress(scoring, h, today)}
               moving={!!moving}
               picked={movingHabit?.id === h.id}
               onTap={() => (moving ? onHabit(position, h) : onToggle(h))}
@@ -467,6 +475,7 @@ function HabitCell({
   week,
   color,
   ticked,
+  partial = false,
   periodMet,
   progress,
   moving,
@@ -479,8 +488,10 @@ function HabitCell({
   streak: number
   week?: (boolean | null)[]
   color?: string
-  /** Ticked off today. */
+  /** Ticked off today (for several-times-a-day habits: today's target reached). */
   ticked: boolean
+  /** Several-times-a-day habit with some, but not all, of today's ticks. */
+  partial?: boolean
   /** Weekly/monthly target already met this period. */
   periodMet: boolean
   progress?: { count: number; target: number }
@@ -528,17 +539,27 @@ function HabitCell({
       whileTap={moving ? undefined : { scale: 0.95 }}
       onClick={tap}
       role={moving ? undefined : 'checkbox'}
-      aria-checked={moving ? undefined : ticked}
+      aria-checked={moving ? undefined : partial ? 'mixed' : ticked}
       className={`tile relative flex select-none flex-col justify-between rounded-[18px] p-2 text-left [-webkit-touch-callout:none] ${
         moving && !picked ? 'wiggle' : ''
       } ${picked ? 'ring-2 ring-accent' : ''} ${ripples.length ? 'z-10' : ''}`}
       style={{
-        backgroundColor: ticked ? `color-mix(in oklab, ${hue} var(--hue-a1), transparent)` : undefined,
-        borderColor: ticked ? `color-mix(in oklab, ${hue} 65%, transparent)` : undefined,
+        backgroundColor: ticked
+          ? `color-mix(in oklab, ${hue} var(--hue-a1), transparent)`
+          : partial
+            ? `color-mix(in oklab, ${hue} var(--hue-a2), transparent)`
+            : undefined,
+        borderColor: ticked ? `color-mix(in oklab, ${hue} 65%, transparent)` : partial ? `color-mix(in oklab, ${hue} 35%, transparent)` : undefined,
         boxShadow: ticked ? `0 8px 24px -14px ${hue}` : undefined,
         transition: 'background-color 0.45s ease, border-color 0.45s ease, box-shadow 0.45s ease',
       }}
-      aria-label={`${habit.title}, ${habit.frequency}, streak ${streak}. ${ticked ? 'Done today, tap to undo' : 'Tap to tick off today'}`}
+      aria-label={`${habit.title}, ${habit.frequency}, streak ${streak}. ${
+        ticked
+          ? 'Done today, tap to undo'
+          : progress && habit.frequency === 'daily'
+            ? `${progress.count} of ${progress.target} today, tap to add one`
+            : 'Tap to tick off today'
+      }`}
     >
       <Ripples items={ripples} color={rippleColor} />
       <AnimatePresence>

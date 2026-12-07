@@ -6,6 +6,8 @@ import {
   bestStreak,
   checkInDays,
   countOn,
+  doneOn,
+  targetOf,
   currentStreak,
   dailyScore,
   habitStreak,
@@ -287,7 +289,9 @@ function DaySheet({ day, onClose }: { day: DayKey | null; onClose: () => void })
       {daily.length > 0 && (
         <ul className="glass mb-4 overflow-hidden rounded-2xl">
           {daily.map((h, i) => {
-            const done = countOn(scoring, h.id, day) > 0
+            const done = doneOn(scoring, h, day)
+            const n = countOn(scoring, h.id, day)
+            const need = targetOf(h)
             return (
               <li key={h.id} className={`flex items-center gap-3 px-4 py-3 ${i ? 'border-t border-hairline' : ''}`}>
                 <span className={`grid h-6 w-6 place-items-center rounded-full ${done ? 'bg-accent text-on-accent' : 'border border-[var(--faint)] text-faint'}`}>
@@ -297,6 +301,11 @@ function DaySheet({ day, onClose }: { day: DayKey | null; onClose: () => void })
                   {h.title}
                   {h.archived && <span className="ml-1 text-xs text-faint">(archived)</span>}
                 </span>
+                {need > 1 && (
+                  <span className="tabular text-xs text-muted">
+                    {Math.min(n, need)}/{need}
+                  </span>
+                )}
                 <span className="text-xs text-faint">{targetName.get(h.targetId)}</span>
               </li>
             )

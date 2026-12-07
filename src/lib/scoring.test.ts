@@ -9,6 +9,7 @@ import {
   habitRate,
   habitStreak,
   lastDays,
+  periodProgress as progressOf,
   targetToday,
   mostMissed,
   periodHistory,
@@ -193,5 +194,34 @@ describe('glance helpers', () => {
   it('lastDays marks inactive days as null', () => {
     const c = ctx([habit('a', 'daily', { startDate: '2026-03-09' })], [ci('a', '2026-03-10')])
     expect(lastDays(c, c.habits[0], '2026-03-10', 3)).toEqual([null, false, true])
+  })
+})
+
+describe('daily habits with several occurrences', () => {
+  const water = habit('water', 'daily', { targetCount: 2 })
+  it('only counts the day once the daily target is reached', () => {
+    const c = ctx([water], [ci('water', '2026-03-09', 1), ci('water', '2026-03-10', 2)])
+    expect(dailyScore(c, '2026-03-09')).toMatchObject({ done: 0, total: 1 })
+    expect(dailyScore(c, '2026-03-10')).toMatchObject({ done: 1, total: 1 })
+  })
+  it('reports progress within the day', () => {
+    const c = ctx([water], [ci('water', '2026-03-10', 1)])
+    expect(progressOf(c, water, '2026-03-10')).toMatchObject({ count: 1, target: 2, met: false })
+  })
+  it('streaks need the full target each day', () => {
+    const c = ctx([water], [ci('water', '2026-03-08', 2), ci('water', '2026-03-09', 2), ci('water', '2026-03-10', 1)])
+    expect(habitStreak(c, water, '2026-03-10')).toBe(2)
+    const c2 = ctx([water], [ci('water', '2026-03-08', 2), ci('water', '2026-03-09', 1)])
+    expect(habitStreak(c2, water, '2026-03-10')).toBe(0)
+  })
+  it('gives partial credit in the today ring', () => {
+    const c = ctx([water, habit('b')], [ci('water', '2026-03-10', 1)])
+    expect(targetToday(c, 't1', '2026-03-10')).toBe(0.25)
+  })
+  it('a partly-done day is not counted as missed until the check-in closes it', () => {
+    const c = ctx([water], [ci('water', '2026-03-10', 1)])
+    expect(habitRate(c, water, '2026-03-10', '2026-03-10', '2026-03-10')).toBeNull()
+    const closed = ctx([water], [ci('water', '2026-03-10', 1)], { notes: [{ date: '2026-03-10', doneAt: 1 }] })
+    expect(habitRate(closed, water, '2026-03-10', '2026-03-10', '2026-03-10')).toBe(0)
   })
 })

@@ -21,6 +21,16 @@ describe('library integrity', () => {
       { title: 'Review', frequency: 'monthly', count: 1 },
     ])
   })
+  it('keeps a count on daily habits done several times a day', () => {
+    expect(parseHabits('D2 Drink 1 litre of water | D1 Floss')).toEqual([
+      { title: 'Drink 1 litre of water', frequency: 'daily', count: 2 },
+      { title: 'Floss', frequency: 'daily' },
+    ])
+  })
+  it('offers a several-times-a-day idea for hydration', () => {
+    const ideas = suggestHabits('Drink more water', 'Feel healthier', [])
+    expect(ideas.some((i) => i.frequency === 'daily' && (i.count ?? 1) > 1)).toBe(true)
+  })
 })
 
 describe('goal templates', () => {

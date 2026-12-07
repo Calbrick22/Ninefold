@@ -34,7 +34,7 @@ export interface Habit {
   title: string
   position: number
   frequency: Frequency
-  /** Times per period. Always 1 for daily habits. */
+  /** Times per period needed to count as done (e.g. 2× a day, 3× a week). */
   targetCount: number
   archived: boolean
   /** Logical day the habit was archived; it stops counting from this day. */
@@ -49,7 +49,7 @@ export interface CheckIn {
   id: string
   habitId: string
   date: DayKey
-  /** Number of completions logged on this day (daily habits: 0 or 1). */
+  /** Number of completions logged on this day. */
   count: number
 }
 

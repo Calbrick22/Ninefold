@@ -280,7 +280,7 @@ function HabitSheet({
             label={`Ideas for ${targetTitle || 'this target'}`}
             items={ideas.map((i) => ({
               key: i.title,
-              label: i.frequency === 'daily' ? i.title : `${i.title} · ${i.count ?? 1}×/${i.frequency === 'weekly' ? 'wk' : 'mo'}`,
+              label: (i.count ?? 1) === 1 && i.frequency === 'daily' ? i.title : `${i.title} · ${i.count ?? 1}×/${i.frequency === 'daily' ? 'day' : i.frequency === 'weekly' ? 'wk' : 'mo'}`,
               idea: i,
             }))}
             onPick={(x) => {
@@ -295,7 +295,10 @@ function HabitSheet({
           <Segmented
             id="habit-freq"
             value={frequency}
-            onChange={setFrequency}
+            onChange={(f) => {
+              setFrequency(f)
+              setCount((c) => Math.min(maxCount(f), c))
+            }}
             options={[
               { value: 'daily', label: 'Daily' },
               { value: 'weekly', label: 'Weekly' },
@@ -303,21 +306,19 @@ function HabitSheet({
             ]}
           />
         </div>
-        {frequency !== 'daily' && (
-          <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between">
             <span className="text-[15px]">
-              <span className="tabular font-semibold">{count}×</span> per {per}
+              <span className="tabular font-semibold">{count}×</span> {frequency === 'daily' ? 'a day' : `per ${per}`}
             </span>
             <div className="flex gap-2">
               <button type="button" aria-label="Fewer" className="tile grid h-11 w-11 place-items-center rounded-xl" onClick={() => setCount((c) => Math.max(1, c - 1))}>
                 <MinusIcon size={18} />
               </button>
-              <button type="button" aria-label="More" className="tile grid h-11 w-11 place-items-center rounded-xl" onClick={() => setCount((c) => Math.min(frequency === 'weekly' ? 7 : 31, c + 1))}>
+              <button type="button" aria-label="More" className="tile grid h-11 w-11 place-items-center rounded-xl" onClick={() => setCount((c) => Math.min(maxCount(frequency), c + 1))}>
                 <PlusIcon size={18} />
               </button>
             </div>
           </div>
-        )}
         <Button type="submit" disabled={!title.trim()}>
           {habit ? 'Save' : 'Add habit'}
         </Button>
@@ -339,6 +340,11 @@ function HabitSheet({
       </form>
     </Sheet>
   )
+}
+
+/** Upper limit for the times-per-period stepper. */
+function maxCount(f: Frequency): number {
+  return f === 'daily' ? 12 : f === 'weekly' ? 7 : 31
 }
 
 function IconPicker({ value, onChange, color }: { value: string; onChange: (v: string) => void; color?: string }) {

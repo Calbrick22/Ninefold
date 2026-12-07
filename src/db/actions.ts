@@ -119,7 +119,7 @@ export interface HabitInput {
 export async function saveHabit(data: HabitInput): Promise<Habit> {
   const { id, ...fields } = data
   const existing = id ? await db.habits.get(id) : undefined
-  const targetCount = data.frequency === 'daily' ? 1 : Math.max(1, Math.round(data.targetCount))
+  const targetCount = Math.min(data.frequency === 'daily' ? 12 : data.frequency === 'weekly' ? 7 : 31, Math.max(1, Math.round(data.targetCount || 1)))
   const habit: Habit = existing
     ? { ...existing, ...fields, targetCount }
     : {

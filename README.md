@@ -16,14 +16,16 @@ analytics. Everything is stored on your device in IndexedDB.
   red to green). The goal shows its icon inside a 7-day habit health ring, and each
   habit shows a strip of its last 7 days.
   Tap a habit tile to tick it off for today (with a ripple in the target's colour);
-  tap again to undo, or hold it to edit or move it.
+  tap again to undo, or hold it to edit or move it. For habits done several times a day
+  (for example "Drink 1 litre of water, 2× a day") each tap adds one, the tile shows
+  `1/2` and lights up fully once the day's target is reached; one more tap resets it.
 - **Suggestions**: offline ideas from a built-in library (`src/lib/suggestionLibrary.ts`)
   of about 40 goal templates and 60 life areas. A goal like "run a marathon" or "be the
   best version of myself" suggests a full set of eight targets, and each target's habit
   ideas are tailored to the goal. Ideas you already have, even worded differently, are
   skipped. Nothing is sent anywhere.
-- **Nightly check-in**: only today's habits, large tap targets, weekly and monthly
-  progress (`2/3 this week`), and back-filling up to 14 days.
+- **Nightly check-in**: only today's habits, large tap targets, several-times-a-day,
+  weekly and monthly progress (`1/2 today`, `2/3 this week`), and back-filling up to 14 days.
 - **Reflection**: after the check-in, a short guided review: what went well, what to
   improve tomorrow, and three things you're grateful for. Saved as you type, skippable,
   and shown in the Insights day breakdown.
@@ -111,7 +113,8 @@ Pick a time under **Settings → Nightly reminder**, then:
 
 ## How scores work
 
-- **Daily score** = daily habits completed ÷ daily habits active that day. Weekly and
+- **Daily score** = daily habits completed ÷ daily habits active that day. A habit set
+  to several times a day (up to 12) counts as completed only when all of them are ticked. Weekly and
   monthly habits are not part of it. Days with no daily habits, or before you started,
   are grey.
 - **Weekly and monthly habits** count ticks within the current week (Monday to

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { format } from 'date-fns'
 import { useAppData } from '../hooks/useAppData'
-import { countOn, habitStreak, isActiveOn, periodProgress } from '../lib/scoring'
+import { countOn, doneOn, habitStreak, isActiveOn, periodProgress, targetOf } from '../lib/scoring'
 import { addDaysKey, diffDays, fromKey } from '../lib/dates'
 import { scoreColor } from '../lib/color'
 import { haptic } from '../lib/haptics'
@@ -57,7 +57,7 @@ export function CheckInScreen() {
 
   const all = groups.flatMap((g) => g.open)
   const doneCount = all.filter((h) =>
-    h.frequency === 'daily' ? countOn(scoring, h.id, date) > 0 : countOn(scoring, h.id, date) > 0 || periodProgress(scoring, h, date).met,
+    h.frequency === 'daily' ? doneOn(scoring, h, date) : countOn(scoring, h.id, date) > 0 || periodProgress(scoring, h, date).met,
   ).length
   const total = all.length
   const ratio = total ? doneCount / total : 0
@@ -163,7 +163,7 @@ function Group({ target, habits, date, today, index }: { target: Target; habits:
       <div className="overflow-hidden rounded-[22px]" style={{ ...hueGlass(target.color), WebkitBackdropFilter: 'blur(22px)', backdropFilter: 'blur(22px)' }}>
         {habits.map((h, i) => (
           <div key={h.id} className={i ? 'border-t border-hairline' : ''}>
-            {h.frequency === 'daily' ? <DailyRow habit={h} date={date} today={today} /> : <PeriodRow habit={h} date={date} today={today} />}
+            {h.frequency === 'daily' && targetOf(h) === 1 ? <DailyRow habit={h} date={date} today={today} /> : <PeriodRow habit={h} date={date} today={today} />}
           </div>
         ))}
       </div>
@@ -239,7 +239,9 @@ function PeriodRow({ habit, date, today }: { habit: Habit; date: DayKey; today: 
   const p = periodProgress(scoring, habit, date)
   const tonight = countOn(scoring, habit.id, date)
   const current = p.period.start <= today && p.period.end >= today
+  const daily = habit.frequency === 'daily'
   const unit = habit.frequency === 'weekly' ? 'week' : 'month'
+  const when = daily ? (date === today ? 'today' : 'that day') : `${current ? 'this' : 'that'} ${unit}`
   return (
     <div className="flex min-h-[60px] items-center gap-3 px-4 py-3">
       <AnimatedCheck done={p.met} />
@@ -250,7 +252,7 @@ function PeriodRow({ habit, date, today }: { habit: Habit; date: DayKey; today: 
             <motion.div className="h-full rounded-full bg-accent" initial={false} animate={{ width: `${Math.min(1, p.count / p.target) * 100}%` }} />
           </div>
           <span className="tabular text-xs text-muted">
-            {p.count}/{p.target} {current ? 'this' : 'that'} {unit}
+            {p.count}/{p.target} {when}
           </span>
           <Streak habit={habit} today={today} />
         </div>

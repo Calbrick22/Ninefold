@@ -25,7 +25,8 @@ export function parseHabits(spec: string): HabitIdea[] {
       const m = /^([DWM])(\d*)\s+(.+)$/.exec(x)
       if (!m) return { title: x, frequency: 'daily' as const }
       const frequency: Frequency = m[1] === 'D' ? 'daily' : m[1] === 'W' ? 'weekly' : 'monthly'
-      return frequency === 'daily' ? { title: m[3], frequency } : { title: m[3], frequency, count: m[2] ? Number(m[2]) : 1 }
+      if (frequency === 'daily') return m[2] && Number(m[2]) > 1 ? { title: m[3], frequency, count: Number(m[2]) } : { title: m[3], frequency }
+      return { title: m[3], frequency, count: m[2] ? Number(m[2]) : 1 }
     })
 }
 
