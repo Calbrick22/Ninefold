@@ -54,6 +54,8 @@ export interface CheckIn {
 }
 
 export interface DayNote {
+  /** `noteId(date)`: one note per day. */
+  id: string
   date: DayKey
   /** Free-text reflection from older versions (kept for history). */
   reflection?: string

@@ -18,6 +18,8 @@ import {
 import type { ThemeMode } from '../db/types'
 import { isIOS, isStandalone, notificationsSupported } from '../lib/platform'
 import { buildReminderIcs } from '../lib/calendar'
+import { SyncSetupSheet, signIn, syncStatusText, turnOffSync, useSync } from '../components/Sync'
+import { db } from '../db/db'
 
 function Row({ title, hint, children }: { title: ReactNode; hint?: ReactNode; children?: ReactNode }) {
   return (
@@ -64,6 +66,8 @@ const hourLabel = (h: number) => (h === 0 ? 'Midnight' : `${h}:00am`)
 
 export function SettingsScreen() {
   const { settings, allTargets, allHabits } = useAppData()
+  const sync = useSync()
+  const [syncSetup, setSyncSetup] = useState(false)
   const { confirm, toast } = useFeedback()
   const fileRef = useRef<HTMLInputElement>(null)
   const [permission, setPermission] = useState(() => (notificationsSupported() ? Notification.permission : 'denied'))
@@ -139,7 +143,9 @@ export function SettingsScreen() {
   }
 
   const doReset = async () => {
-    if (!(await confirm({ title: 'Reset all data?', message: 'Your goal, targets, habits, check-ins and reflections will be erased from this device.', confirmLabel: 'Continue', danger: true }))) return
+    if (!(await confirm({ title: 'Reset all data?', message: sync.signedIn
+            ? 'Your goal, targets, habits, check-ins and reflections will be erased from this device and every device it syncs with.'
+            : 'Your goal, targets, habits, check-ins and reflections will be erased from this device.', confirmLabel: 'Continue', danger: true }))) return
     if (!(await confirm({ title: 'Are you absolutely sure?', message: 'This cannot be undone. Consider exporting a backup first.', confirmLabel: 'Erase everything', danger: true }))) return
     await resetAll()
     location.hash = '#/'
@@ -198,13 +204,48 @@ export function SettingsScreen() {
           </Row>
         </Section>
 
+        <Section title="Sync across devices">
+          <Row title={sync.signedIn ? `Signed in as ${sync.user?.email ?? sync.user?.userId}` : 'Sync'} hint={syncStatusText(sync)}>
+            {!sync.enabled ? (
+              <Button className="!min-h-10 !px-4 text-sm" onClick={() => setSyncSetup(true)}>
+                Set up
+              </Button>
+            ) : !sync.signedIn ? (
+              <Button className="!min-h-10 !px-4 text-sm" onClick={() => void signIn()}>
+                Sign in
+              </Button>
+            ) : (
+              <Button variant="subtle" className="!min-h-10 !px-4 text-sm" onClick={() => void db.cloud.sync({ purpose: 'pull', wait: false })}>
+                Sync now
+              </Button>
+            )}
+          </Row>
+          {sync.enabled && (
+            <Row title="Stop syncing on this device" hint={`Keeps what's here; other devices aren't affected. Address: ${sync.url}`}>
+              <Button
+                variant="subtle"
+                className="!min-h-10 !px-4 text-sm"
+                onClick={async () => {
+                  if (await confirm({ title: 'Stop syncing here?', message: 'This device keeps its data but stops sending and receiving changes. You can turn sync back on at any time.', confirmLabel: 'Stop syncing' }))
+                    turnOffSync()
+                }}
+              >
+                Stop
+              </Button>
+            </Row>
+          )}
+        </Section>
+        <SyncSetupSheet open={syncSetup} onClose={() => setSyncSetup(false)} />
+
         <Section title="Your data">
           <Row
             title="Backup"
             hint={
               settings.lastExportAt
                 ? `Last exported ${formatDistanceToNow(settings.lastExportAt, { addSuffix: true })}.`
-                : 'Never exported. Your data lives only on this device.'
+                : sync.signedIn
+                  ? 'Never exported. Synced to your other devices, but a backup file still protects against mistakes.'
+                  : 'Never exported. Your data lives only on this device.'
             }
           />
           {exportAge > 30 * 864e5 && allHabits.length > 0 && (
@@ -287,7 +328,7 @@ export function SettingsScreen() {
         </Section>
 
         <Section title="About">
-          <Row title="Ninefold" hint={`Version ${__APP_VERSION__}. A Mandala Chart habit tracker based on the Harada Method. No accounts, no tracking: everything stays on this device.`} />
+          <Row title="Ninefold" hint={`Version ${__APP_VERSION__}. A Mandala Chart habit tracker based on the Harada Method. No tracking. ${sync.signedIn ? 'Your data stays on your devices and your sync database.' : 'Everything stays on this device unless you turn on sync.'}`} />
           <Row title="Show the introduction again">
             <Button variant="subtle" className="!min-h-10 !px-4 text-sm" onClick={() => updateSettings({ onboarded: false })}>
               Show
@@ -296,7 +337,7 @@ export function SettingsScreen() {
         </Section>
 
         <Section title="Danger zone">
-          <Row title="Reset all data" hint="Erase everything on this device.">
+          <Row title="Reset all data" hint={sync.signedIn ? 'Erase everything, on all synced devices.' : 'Erase everything on this device.'}>
             <Button variant="danger" className="!min-h-10 !px-4 text-sm" onClick={doReset}>
               Reset
             </Button>

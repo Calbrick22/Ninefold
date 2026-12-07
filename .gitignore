@@ -4,3 +4,7 @@ dev-dist
 *.local
 .DS_Store
 *.tsbuildinfo
+
+# Dexie Cloud CLI credentials
+dexie-cloud.json
+dexie-cloud.key

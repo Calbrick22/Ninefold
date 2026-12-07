@@ -43,11 +43,12 @@ function useNow(intervalMs = 60_000) {
 export function AppDataProvider({ children, fallback }: { children: ReactNode; fallback: ReactNode }) {
   const raw = useLiveQuery(async () => {
     const [goal, allTargets, allHabits, checkIns, notes, settings] = await Promise.all([
-      db.goals.toCollection().first(),
+      // Earliest goal, so the choice is stable if two devices ever created one each before syncing.
+      db.goals.toArray().then((gs) => gs.sort((a, b) => a.createdAt - b.createdAt)[0]),
       db.targets.toArray(),
       db.habits.toArray(),
       db.checkIns.toArray(),
-      db.dayNotes.toArray(),
+      db.notes.toArray(),
       db.settings.get('settings'),
     ])
     return { goal, allTargets, allHabits, checkIns, notes, settings: { ...DEFAULT_SETTINGS, ...(settings ?? {}) } }
@@ -61,14 +62,17 @@ export function AppDataProvider({ children, fallback }: { children: ReactNode; f
     const habits = raw.allHabits
       .filter((h) => !h.archived && liveTargetIds.has(h.targetId))
       .sort((a, b) => a.position - b.position)
+    // A device that joined by syncing never ran onboarding: fall back to the first habit's start.
+    const startedOn =
+      raw.settings.startedOn ?? raw.allHabits.reduce<DayKey | undefined>((m, h) => (h.startDate && (!m || h.startDate < m) ? h.startDate : m), undefined)
     const scoring = createScoring({
       habits: raw.allHabits,
       targets: raw.allTargets,
       checkIns: raw.checkIns,
       notes: raw.notes,
-      startedOn: raw.settings.startedOn,
+      startedOn,
     })
-    return { ...raw, targets, habits, scoring, today: logicalDay(now, raw.settings.dayCutoffHour) }
+    return { ...raw, settings: { ...raw.settings, startedOn }, targets, habits, scoring, today: logicalDay(now, raw.settings.dayCutoffHour) }
   }, [raw, now])
 
   if (!value) return <>{fallback}</>

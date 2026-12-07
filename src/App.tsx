@@ -13,6 +13,7 @@ import { InsightsScreen } from './screens/Insights'
 import { SettingsScreen } from './screens/Settings'
 import { Onboarding } from './screens/Onboarding'
 import { ReflectScreen } from './screens/Reflect'
+import { SyncAgent } from './components/Sync'
 
 function Shell() {
   const data = useAppData()
@@ -27,6 +28,7 @@ function Shell() {
     <>
       <Background />
       <UpdateToast />
+      <SyncAgent />
       {showOnboarding ? (
         <Onboarding />
       ) : (

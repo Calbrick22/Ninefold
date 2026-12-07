@@ -8,6 +8,8 @@ import { CloseIcon, PlusIcon, SparkIcon } from '../components/Icons'
 import { suggestTargets } from '../lib/suggestions'
 import { NfIcon } from '../lib/icons'
 import { MAX_TARGETS } from '../db/types'
+import { db } from '../db/db'
+import { SyncSetupSheet, markJoining, signIn, useSync } from '../components/Sync'
 
 const slide = {
   initial: (dir: number) => ({ opacity: 0, x: dir * 40 }),
@@ -24,6 +26,15 @@ export function Onboarding() {
   const [why, setWhy] = useState(goal?.description ?? '')
   const [names, setNames] = useState<string[]>(targets.map((t) => t.title))
   const [draft, setDraft] = useState('')
+  const sync = useSync()
+  const [setupSync, setSetupSync] = useState(false)
+
+  const joinFromAnotherDevice = () => {
+    if (!sync.enabled) return setSetupSync(true)
+    markJoining()
+    if (!sync.signedIn) void signIn()
+    else void db.cloud.sync({ purpose: 'pull', wait: false })
+  }
 
   const go = (n: number) => {
     setDir(n > step ? 1 : -1)
@@ -174,6 +185,12 @@ export function Onboarding() {
           </Button>
         )}
       </div>
+      {step === 0 && (
+        <button onClick={joinFromAnotherDevice} className="mt-3 min-h-11 text-sm font-medium text-muted">
+          {sync.enabled && !sync.signedIn ? 'Sign in to sync your chart from another device' : 'Already using Ninefold on another device? Sync it here'}
+        </button>
+      )}
+      <SyncSetupSheet open={setupSync} onClose={() => setSetupSync(false)} fromOnboarding />
     </div>
   )
 }

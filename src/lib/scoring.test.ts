@@ -41,7 +41,7 @@ const habit = (id: string, frequency: Frequency = 'daily', extra: Partial<Habit>
 
 const ci = (habitId: string, date: string, count = 1): CheckIn => ({ id: `${habitId}|${date}`, habitId, date, count })
 
-function ctx(habits: Habit[], checkIns: CheckIn[], opts: { targets?: Target[]; notes?: DayNote[]; startedOn?: string } = {}) {
+function ctx(habits: Habit[], checkIns: CheckIn[], opts: { targets?: Target[]; notes?: Pick<DayNote, 'date' | 'doneAt'>[]; startedOn?: string } = {}) {
   return createContext({
     habits,
     targets: opts.targets ?? [target('t1')],

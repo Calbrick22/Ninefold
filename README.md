@@ -5,8 +5,9 @@ You set one central goal, up to eight supporting targets around it, and up to ei
 habits for each target. Every night before bed you tick off what you did. The
 Insights page shows how consistent you've been as a red-to-green heatmap.
 
-Ninefold is an installable Progressive Web App. It has no backend, no accounts and no
-analytics. Everything is stored on your device in IndexedDB.
+Ninefold is an installable Progressive Web App. It has no backend of its own and no
+analytics. Everything is stored on your device in IndexedDB. Optional sync between
+your devices runs through your own [Dexie Cloud](https://dexie.org/cloud/) database.
 
 ## Features
 
@@ -94,11 +95,49 @@ later). Turn on **Daily reminder** in Settings from the installed app.
 
 ## Your data
 
-- All data lives in IndexedDB on the device you use. It is never sent anywhere.
+- All data lives in IndexedDB on the device you use. Unless you turn on sync, it is
+  never sent anywhere.
 - Use **Settings → Export JSON** to download a backup, and **Import** to restore one.
   Ninefold reminds you if you haven't exported in 30 days.
 - Clearing your browser's site data, or deleting the installed app, erases your data.
   Export first.
+
+### Sync across devices (optional)
+
+Sync uses [Dexie Cloud](https://dexie.org/cloud/), the hosted sync service for the
+Dexie database Ninefold already uses. Your data is stored in a database you create;
+sign-in is by an emailed one-time code. Ninefold keeps working offline and syncs when
+it can.
+
+1. Create a database (needs Node.js, once):
+
+   ```bash
+   npx dexie-cloud create
+   ```
+
+   It asks for your email, sends a code, and prints the database address, e.g.
+   `https://zabc123.dexie.cloud`. It also saves `dexie-cloud.json` and `dexie-cloud.key`
+   in the current folder. Keep the key private and never commit it.
+2. Allow the app's address to use it (from the same folder):
+
+   ```bash
+   npx dexie-cloud whitelist https://<your-user>.github.io
+   ```
+
+3. On each device, open **Settings → Sync across devices → Set up**, paste the address,
+   and sign in with the same email. On a new device, use **Already using Ninefold on
+   another device?** on the welcome screen instead of setting up a new chart.
+
+Optionally, save the address as a repository variable named `SYNC_URL` (Settings →
+Secrets and variables → Actions → Variables) and redeploy. It is then built in, so
+devices only need to sign in. The address ends up in the public JavaScript, so anyone
+who finds your site could create an account in your database (they'd only see their own
+data, but would use up your free-tier seats).
+
+What syncs: your goal, targets, habits, check-ins and reflections. What stays per
+device: theme, reminder time and other settings. **Reset all data** while signed in
+erases the data on every synced device. **Stop syncing** keeps a device's data and
+just disconnects it.
 
 ### About reminders
 

@@ -39,6 +39,8 @@ jobs:
         env:
           # Matches the real Pages path (e.g. /ninefold/ or /Ninefold/), defaulting to /ninefold/.
           BASE_PATH: ${{ steps.pages.outputs.base_path }}/
+          # Optional: a Dexie Cloud database address to build in (repository variable SYNC_URL).
+          VITE_SYNC_URL: ${{ vars.SYNC_URL }}
 
       - uses: actions/upload-pages-artifact@v3
         with:

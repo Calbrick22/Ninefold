@@ -9,7 +9,7 @@ export interface ScoringInput {
   habits: Habit[]
   targets: Target[]
   checkIns: CheckIn[]
-  notes?: DayNote[]
+  notes?: Pick<DayNote, 'date' | 'doneAt'>[]
   /** First day the app was used; days before it are neutral. */
   startedOn?: DayKey
 }
@@ -19,7 +19,7 @@ export interface ScoringContext {
   targetsById: Map<string, Target>
   /** habitId → (day → count) */
   counts: Map<string, Map<DayKey, number>>
-  notes: Map<DayKey, DayNote>
+  notes: Map<DayKey, Pick<DayNote, 'date' | 'doneAt'>>
   startedOn?: DayKey
   /** habitId → first day the habit no longer counts (exclusive), if archived. */
   endOn: Map<string, DayKey | undefined>

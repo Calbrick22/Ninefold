@@ -53,6 +53,7 @@ export default defineConfig({
             { name: 'react', test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/ },
             { name: 'motion', test: /node_modules[\\/](framer-motion|motion-dom|motion-utils)[\\/]/ },
             { name: 'data', test: /node_modules[\\/](dexie|dexie-react-hooks|date-fns)[\\/]/ },
+            { name: 'sync', test: /node_modules[\\/](dexie-cloud-addon|dexie-cloud-common|rxjs|tslib)[\\/]/ },
           ],
         },
       },

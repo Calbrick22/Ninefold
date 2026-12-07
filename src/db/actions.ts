@@ -1,4 +1,4 @@
-import { db, uid } from './db'
+import { db, noteId, uid } from './db'
 import {
   DEFAULT_SETTINGS,
   MAX_HABITS_PER_TARGET,
@@ -189,8 +189,10 @@ export async function addCount(habitId: string, date: DayKey, delta: number) {
 }
 
 export async function saveNote(date: DayKey, patch: Partial<DayNote>) {
-  const existing = await db.dayNotes.get(date)
-  await db.dayNotes.put({ ...(existing ?? {}), ...patch, date })
+  const id = noteId(date)
+  const existing = await db.notes.get(id)
+  // Always a full put: private (per-user) ids in sync don't support partial updates.
+  await db.notes.put({ ...(existing ?? {}), ...patch, id, date })
 }
 
 // ── Backup ──────────────────────────────────────────────────────────────
@@ -203,8 +205,19 @@ export interface BackupFile {
   targets: Target[]
   habits: Habit[]
   checkIns: CheckIn[]
-  dayNotes: DayNote[]
+  dayNotes: Omit<DayNote, 'id'>[]
   settings?: Settings
+}
+
+/** Drops the bookkeeping fields sync adds to every record, so backups stay portable. */
+function plain<T extends object>(rows: T[]): T[] {
+  return rows.map((r) => {
+    const { owner, realmId, $ts, ...rest } = r as T & { owner?: unknown; realmId?: unknown; $ts?: unknown }
+    void owner
+    void realmId
+    void $ts
+    return rest as T
+  })
 }
 
 export async function exportData(): Promise<BackupFile> {
@@ -213,10 +226,20 @@ export async function exportData(): Promise<BackupFile> {
     db.targets.toArray(),
     db.habits.toArray(),
     db.checkIns.toArray(),
-    db.dayNotes.toArray(),
+    db.notes.toArray(),
     getSettings(),
   ])
-  return { app: 'ninefold', version: 1, exportedAt: new Date().toISOString(), goals, targets, habits, checkIns, dayNotes, settings }
+  return {
+    app: 'ninefold',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    goals: plain(goals),
+    targets: plain(targets),
+    habits: plain(habits),
+    checkIns: plain(checkIns),
+    dayNotes: plain(dayNotes).map(({ id, ...n }) => (void id, n)),
+    settings,
+  }
 }
 
 export function validateBackup(raw: unknown): BackupFile {
@@ -231,32 +254,32 @@ export function validateBackup(raw: unknown): BackupFile {
 export async function importData(backup: BackupFile) {
   const fallbackDay = await today()
   const current = await getSettings()
-  await db.transaction('rw', [db.goals, db.targets, db.habits, db.checkIns, db.dayNotes, db.settings], async () => {
-    await Promise.all([db.goals.clear(), db.targets.clear(), db.habits.clear(), db.checkIns.clear(), db.dayNotes.clear()])
-    await db.goals.bulkPut(backup.goals)
-    await db.targets.bulkPut(backup.targets.map((t) => (t.archived && !t.archivedOn ? { ...t, archivedOn: fallbackDay } : t)))
+  await db.transaction('rw', [db.goals, db.targets, db.habits, db.checkIns, db.notes, db.settings], async () => {
+    await Promise.all([db.goals.clear(), db.targets.clear(), db.habits.clear(), db.checkIns.clear(), db.notes.clear()])
+    await db.goals.bulkPut(plain(backup.goals))
+    await db.targets.bulkPut(plain(backup.targets).map((t) => (t.archived && !t.archivedOn ? { ...t, archivedOn: fallbackDay } : t)))
     await db.habits.bulkPut(
-      backup.habits.map((h) => ({
+      plain(backup.habits).map((h) => ({
         ...h,
         startDate: h.startDate ?? logicalDay(new Date(h.createdAt ?? Date.now()), current.dayCutoffHour),
         archivedOn: h.archived && !h.archivedOn ? fallbackDay : h.archivedOn,
       })),
     )
-    await db.checkIns.bulkPut(backup.checkIns.map((c) => ({ ...c, id: `${c.habitId}|${c.date}` })))
-    await db.dayNotes.bulkPut(backup.dayNotes)
+    await db.checkIns.bulkPut(plain(backup.checkIns).map((c) => ({ ...c, id: `${c.habitId}|${c.date}` })))
+    await db.notes.bulkPut(plain(backup.dayNotes).map((n) => ({ ...n, id: noteId(n.date) })))
     await db.settings.put({ ...current, ...(backup.settings ?? {}), id: 'settings', onboarded: true })
   })
   if (backup.settings?.theme) localStorage.setItem('ninefold-theme', backup.settings.theme)
 }
 
 export async function resetAll() {
-  await db.transaction('rw', [db.goals, db.targets, db.habits, db.checkIns, db.dayNotes, db.settings], async () => {
+  await db.transaction('rw', [db.goals, db.targets, db.habits, db.checkIns, db.notes, db.settings], async () => {
     await Promise.all([
       db.goals.clear(),
       db.targets.clear(),
       db.habits.clear(),
       db.checkIns.clear(),
-      db.dayNotes.clear(),
+      db.notes.clear(),
       db.settings.clear(),
     ])
   })
