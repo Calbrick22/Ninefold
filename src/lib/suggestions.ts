@@ -1,9 +1,13 @@
 /**
- * Offline, keyword-based suggestions for targets, habits and icons.
- * Nothing leaves the device: we match words in the goal/target titles against a
- * built-in library of common Mandala Chart areas.
+ * Offline suggestions for targets, habits and icons. Nothing leaves the device.
+ *
+ * 1. The central goal is matched against whole-goal templates (lib/suggestionLibrary).
+ *    A match suggests that goal's eight targets, each with goal-specific habits.
+ * 2. Target titles are matched against general life areas, which also fill any gaps.
+ * 3. Ideas that duplicate (or nearly duplicate) existing habits/targets are dropped.
  */
 import type { Frequency } from '../db/types'
+import { AREAS as RAW_AREAS, GOALS as RAW_GOALS, type RawArea, type RawGoal, type RawTarget } from './suggestionLibrary'
 
 export interface HabitIdea {
   title: string
@@ -11,95 +15,206 @@ export interface HabitIdea {
   count?: number
 }
 
-interface Area {
-  /** Name offered as a target. */
-  name: string
-  icon: string
-  /** Words that point to this area (matched against word stems). */
-  keywords: string[]
+/** Parses "D Title | W3 Title | M Title" into habit ideas. */
+export function parseHabits(spec: string): HabitIdea[] {
+  return spec
+    .split('|')
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .map((x) => {
+      const m = /^([DWM])(\d*)\s+(.+)$/.exec(x)
+      if (!m) return { title: x, frequency: 'daily' as const }
+      const frequency: Frequency = m[1] === 'D' ? 'daily' : m[1] === 'W' ? 'weekly' : 'monthly'
+      return frequency === 'daily' ? { title: m[3], frequency } : { title: m[3], frequency, count: m[2] ? Number(m[2]) : 1 }
+    })
+}
+
+// ── Text matching ──────────────────────────────────────────────────────
+
+const STOP = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'to', 'in', 'on', 'for', 'my', 'me', 'i', 'be', 'by', 'with', 'at', 'is', 'no', 'do', 'per', 'every', 'each', 'than', 'more', 'less', 'once', 'twice', 'times', 'x', 'day', 'days', 'daily', 'week', 'weekly', 'month', 'monthly'])
+
+/** Lowercase, '&'→'and', strip punctuation (keeping hyphenated words joined by a space). */
+export function normalise(text: string): string {
+  return ` ${text
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/(\d)\s*(l|litre|litres|liter|liters)\b/g, '$1 litres')
+    .replace(/\b(mins?|minute)\b/g, 'minutes')
+    .replace(/\b(hrs?|hour)\b/g, 'hours')
+    .replace(/\bsocials\b/g, 'social media')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()} `
+}
+
+function tokens(text: string): string[] {
+  return normalise(text).trim().split(' ').filter((t) => t.length > 1 || /\d/.test(t))
+}
+
+/** Crude stemmer: enough for "runs/running/runner", "healthiest/health". */
+function stem(word: string): string {
+  return word.replace(/(iest|ing|ers|er|ies|est|ed|es|s)$/, '').replace(/(.)\1$/, '$1')
+}
+
+function wordMatch(a: string, b: string): boolean {
+  if (a === b) return true
+  const sa = stem(a)
+  const sb = stem(b)
+  if (sa.length >= 3 && sa === sb) return true
+  return (sb.length >= 4 && a.startsWith(sb)) || (sa.length >= 4 && b.startsWith(sa))
+}
+
+/** How strongly `text` matches a keyword: phrases score 3, single words 1. */
+function keywordScore(text: string, toks: string[], keyword: string): number {
+  const k = normalise(keyword).trim()
+  if (!k) return 0
+  if (k.includes(' ')) return normalise(text).includes(` ${k} `) ? 3 : 0
+  return toks.some((t) => wordMatch(t, k)) ? 1 : 0
+}
+
+function scoreKeywords(text: string, keywords: string[]): number {
+  const toks = tokens(text)
+  return keywords.reduce((n, k) => n + keywordScore(text, toks, k), 0)
+}
+
+/** Does a title name this thing? Exact name = 10, alias phrase/word = 5/3, keyword hits below. */
+function nameScore(title: string, name: string, aliases: string[] = []): number {
+  const t = normalise(title).trim()
+  const n = normalise(name).trim()
+  if (!t) return 0
+  if (t === n) return 10
+  if (aliases.some((a) => normalise(a).trim() === t)) return 8
+  const toks = tokens(title)
+  const nameToks = tokens(name)
+  if (nameToks.length && nameToks.every((nt) => toks.some((x) => wordMatch(x, nt)))) return 6
+  let best = 0
+  for (const a of aliases) best = Math.max(best, keywordScore(title, toks, a) * 2)
+  return best
+}
+
+// ── Near-duplicate detection ───────────────────────────────────────────
+
+/** Meaningful words, stemmed; numbers and quantities ("150g", "3") are ignored. */
+function contentWords(text: string): string[] {
+  return tokens(text)
+    .filter((t) => !STOP.has(t) && !/\d/.test(t))
+    .map(stem)
+}
+
+/** True when two titles say essentially the same thing ("2L of Water" ≈ "2 litres of water"). */
+export function similar(a: string, b: string): boolean {
+  const x = contentWords(a)
+  const y = contentWords(b)
+  if (!x.length || !y.length) return normalise(a) === normalise(b)
+  const shared = x.filter((w) => y.some((v) => wordMatch(w, v))).length
+  // Mostly the same words, or one title is contained in the other ("Workout" ⊂ "Workout 3 times a week").
+  const ratio = shared / Math.max(x.length, y.length)
+  return ratio >= 0.6 || (shared === Math.min(x.length, y.length) && ratio >= 0.5)
+}
+
+function notDuplicate(title: string, existing: string[]): boolean {
+  return !existing.some((e) => similar(title, e))
+}
+
+// ── Library lookups ────────────────────────────────────────────────────
+
+interface Area extends Omit<RawArea, 'habits'> {
   habits: HabitIdea[]
 }
-
-const d = (title: string): HabitIdea => ({ title, frequency: 'daily' })
-const w = (title: string, count = 1): HabitIdea => ({ title, frequency: 'weekly', count })
-const m = (title: string, count = 1): HabitIdea => ({ title, frequency: 'monthly', count })
-
-export const AREAS: Area[] = [
-  { name: 'Fitness', icon: 'dumbbell', keywords: ['fit', 'fitness', 'gym', 'strength', 'strong', 'muscle', 'workout', 'exercise', 'tone', 'body', 'lift'], habits: [d('10k steps'), w('Strength session', 3), d('Stretch for 10 minutes'), w('Cardio session', 2), d('Take the stairs'), m('Try a new class')] },
-  { name: 'Running', icon: 'footprints', keywords: ['run', 'running', 'marathon', '5k', '10k', 'race', 'jog', 'parkrun', 'ultra'], habits: [w('Easy run', 3), w('Long run'), w('Intervals or tempo'), d('Mobility for 10 minutes'), w('Strides'), m('Run a timed 5k')] },
-  { name: 'Speed', icon: 'zap', keywords: ['speed', 'fast', 'faster', 'pace', 'sprint', 'quick', 'pb', 'pr'], habits: [w('Interval session'), w('Tempo run'), w('Strides', 2), d('Plyometrics for 5 minutes'), m('Time trial')] },
-  { name: 'Endurance', icon: 'activity', keywords: ['endurance', 'stamina', 'triathlon', 'cycling', 'cycle', 'swim', 'ironman', 'ride'], habits: [w('Zone 2 session', 3), w('Long ride or swim'), d('Log training'), w('Brick workout'), m('Test session')] },
-  { name: 'Sleep', icon: 'moon', keywords: ['sleep', 'rest', 'tired', 'energy', 'recover', 'recovery', 'bed', 'insomnia'], habits: [d('In bed by 22:30'), d('No screens after 22:00'), d('No caffeine after 2pm'), d('Same wake-up time'), d('Wind-down routine'), w('Wash bedding')] },
-  { name: 'Nutrition', icon: 'salad', keywords: ['eat', 'eating', 'diet', 'nutrition', 'food', 'weight', 'lose', 'healthy', 'health', 'vegan', 'protein', 'fat'], habits: [d('5 portions of fruit & veg'), d('Drink 2 litres of water'), d('No snacking after dinner'), d('Protein with every meal'), w('Meal prep'), d('No sugary drinks')] },
-  { name: 'Hydration', icon: 'droplet', keywords: ['water', 'hydrate', 'hydration', 'drink'], habits: [d('Glass of water on waking'), d('2 litres of water'), d('No alcohol')] },
-  { name: 'Mindset', icon: 'brain', keywords: ['mind', 'mindset', 'mental', 'confidence', 'resilience', 'focus', 'discipline', 'motivation', 'positive', 'happy', 'happiness'], habits: [d('Meditate 10 minutes'), d('Write 3 gratitudes'), d('Visualise the goal'), d('Read 10 pages'), w('Weekly review'), d('One hard thing first')] },
-  { name: 'Calm', icon: 'leaf', keywords: ['stress', 'anxiety', 'calm', 'peace', 'wellbeing', 'balance', 'burnout', 'relax'], habits: [d('Breathing exercise'), d('Walk outside'), d('Journal'), d('Phone-free first hour'), w('Digital detox evening'), m('Day fully off')] },
-  { name: 'Learning', icon: 'book', keywords: ['learn', 'learning', 'study', 'read', 'reading', 'knowledge', 'course', 'exam', 'degree', 'skill', 'skills'], habits: [d('Study for 30 minutes'), d('Read 20 pages'), w('Practice test'), d('Review flashcards'), w('Teach someone what I learned'), m('Finish a book')] },
-  { name: 'Language', icon: 'languages', keywords: ['language', 'spanish', 'french', 'german', 'japanese', 'italian', 'mandarin', 'fluent', 'speak'], habits: [d('15 minutes of practice'), d('Learn 10 new words'), w('Conversation practice', 2), d('Listen to a podcast'), w('Write a short paragraph'), m('Watch a film without subtitles')] },
-  { name: 'Career', icon: 'briefcase', keywords: ['career', 'job', 'work', 'promotion', 'promoted', 'manager', 'lead', 'leader', 'interview', 'professional'], habits: [d('Plan tomorrow’s top 3'), d('Deep work block'), w('Reach out to someone in my network'), w('Ask for feedback'), m('Update my brag document'), d('Inbox to zero')] },
-  { name: 'Business', icon: 'rocket', keywords: ['business', 'startup', 'company', 'founder', 'launch', 'customers', 'sales', 'revenue', 'side', 'product', 'clients'], habits: [d('Talk to a customer'), d('Ship something'), w('Review the numbers'), w('Outreach to 10 leads'), d('Write or post content'), m('Monthly strategy review')] },
-  { name: 'Finances', icon: 'piggybank', keywords: ['money', 'save', 'saving', 'savings', 'finance', 'financial', 'debt', 'invest', 'investing', 'budget', 'rich', 'wealth', 'house', 'mortgage', 'deposit'], habits: [d('Log spending'), d('No impulse buys'), w('Review budget'), m('Move money to savings'), m('Invest on payday'), w('Cook instead of takeaway', 3)] },
-  { name: 'Relationships', icon: 'heart', keywords: ['relationship', 'relationships', 'partner', 'marriage', 'wife', 'husband', 'love', 'dating', 'romance'], habits: [d('Phone-free dinner together'), d('Say something appreciative'), w('Date night'), w('Plan something for us'), m('Surprise them')] },
-  { name: 'Family & friends', icon: 'users', keywords: ['family', 'friends', 'friend', 'kids', 'children', 'parent', 'parents', 'social', 'community', 'people', 'connect'], habits: [d('Quality time with the kids'), w('Call a family member'), w('Message a friend', 2), m('See friends in person', 2), d('Ask someone how they are')] },
-  { name: 'Creativity', icon: 'palette', keywords: ['creative', 'creativity', 'art', 'paint', 'painting', 'draw', 'drawing', 'design', 'photo', 'photography', 'craft'], habits: [d('Create for 20 minutes'), d('Sketch something'), w('Finish a small piece'), w('Study a master'), m('Share my work')] },
-  { name: 'Writing', icon: 'pen', keywords: ['write', 'writing', 'novel', 'book', 'author', 'blog', 'poetry', 'story', 'publish', 'journal'], habits: [d('Write 500 words'), d('Read in my genre'), w('Edit a chapter'), w('Publish a post'), m('Submit to a magazine or agent')] },
-  { name: 'Music', icon: 'music', keywords: ['music', 'guitar', 'piano', 'sing', 'singing', 'song', 'band', 'instrument', 'drums', 'violin'], habits: [d('Practise for 20 minutes'), d('Scales and technique'), w('Learn a new song'), w('Record myself'), m('Play for someone')] },
-  { name: 'Coding', icon: 'code', keywords: ['code', 'coding', 'programming', 'developer', 'software', 'engineer', 'app', 'tech', 'data'], habits: [d('Code for 30 minutes'), d('Solve one problem'), w('Ship a small feature'), w('Read a technical article', 2), m('Finish a side project milestone')] },
-  { name: 'Home', icon: 'home', keywords: ['home', 'house', 'clean', 'tidy', 'organised', 'organized', 'declutter', 'garden'], habits: [d('10-minute tidy'), d('Make the bed'), w('Deep clean one room'), w('Declutter one drawer'), m('Fix one thing')] },
-  { name: 'Spirituality', icon: 'sparkles', keywords: ['spiritual', 'faith', 'prayer', 'pray', 'god', 'church', 'meaning', 'purpose', 'soul'], habits: [d('Prayer or reflection'), d('Read scripture or philosophy'), w('Attend a service or gathering'), m('Volunteer')] },
-  { name: 'Giving back', icon: 'handheart', keywords: ['volunteer', 'charity', 'give', 'giving', 'kind', 'kindness', 'help', 'impact'], habits: [d('One act of kindness'), w('Volunteer'), m('Donate'), w('Mentor someone')] },
-  { name: 'Travel', icon: 'plane', keywords: ['travel', 'trip', 'adventure', 'explore', 'world', 'abroad'], habits: [w('Research the next trip'), m('Explore somewhere new locally'), d('Put money in the travel fund')] },
-  { name: 'Character', icon: 'shield', keywords: ['character', 'habits', 'better', 'person', 'integrity', 'harada', 'ohtani', 'baseball', 'luck', 'manners'], habits: [d('Pick up litter'), d('Greet people warmly'), d('Keep my room tidy'), d('Thank someone'), d('Be positive'), w('Help someone without being asked')] },
-]
-
-function words(text: string): string[] {
-  return text.toLowerCase().split(/[^a-z0-9']+/).filter((x) => x.length > 1)
+interface GoalTemplate extends Omit<RawGoal, 'targets'> {
+  targets: (Omit<RawTarget, 'habits'> & { habits: HabitIdea[] })[]
 }
 
-function matches(text: string, keyword: string): boolean {
-  return words(text).some((wd) => wd === keyword || (keyword.length >= 4 && wd.startsWith(keyword)) || (wd.length >= 4 && keyword.startsWith(wd)))
+export const AREAS: Area[] = RAW_AREAS.map((a) => ({ ...a, habits: parseHabits(a.habits) }))
+export const GOALS: GoalTemplate[] = RAW_GOALS.map((g) => ({ ...g, targets: g.targets.map((t) => ({ ...t, habits: parseHabits(t.habits) })) }))
+
+/** The goal template that best fits the goal text, if any. */
+export function matchGoal(goal: string): GoalTemplate | undefined {
+  let best: GoalTemplate | undefined
+  let bestScore = 0
+  for (const g of GOALS) {
+    const s = scoreKeywords(goal, g.keywords)
+    if (s > bestScore) {
+      best = g
+      bestScore = s
+    }
+  }
+  return best
 }
 
-function score(text: string, area: Area): number {
-  if (!text.trim()) return 0
-  let n = 0
-  for (const k of area.keywords) if (matches(text, k)) n++
-  if (matches(text, area.name.toLowerCase().split(' ')[0])) n += 2
-  return n
-}
-
-/** Areas ranked by relevance to `text` (only areas that match). */
-function ranked(text: string): Area[] {
-  return AREAS.map((a) => ({ a, s: score(text, a) }))
+/** Areas ranked by how well `text` names them. */
+function rankedAreas(text: string): Area[] {
+  const scored = AREAS.map((a) => ({ a, s: Math.max(nameScore(text, a.name), scoreKeywords(text, a.keywords)) }))
     .filter((x) => x.s > 0)
     .sort((x, y) => y.s - x.s)
-    .map((x) => x.a)
+  // Drop weak side-matches (e.g. "Social" also brushing against social-media marketing).
+  const top = scored[0]?.s ?? 0
+  return scored.filter((x) => x.s >= Math.max(1, top / 3)).map((x) => x.a)
 }
 
-const GENERAL = ['Sleep', 'Fitness', 'Nutrition', 'Mindset', 'Learning', 'Family & friends', 'Finances', 'Character']
+/** Does an existing target title already cover this area/target? */
+function covers(existing: string, name: string, aliases: string[] = [], keywords: string[] = []): boolean {
+  return nameScore(existing, name, aliases) >= 6 || similar(existing, name) || (keywords.length > 0 && scoreKeywords(existing, keywords) > 0 && rankedAreas(existing)[0]?.name === name)
+}
+
+const GENERAL = ['Sleep', 'Fitness', 'Nutrition', 'Mindset', 'Learning', 'Friends', 'Finances', 'Character']
+
+// ── Public API ─────────────────────────────────────────────────────────
 
 /** Target names to suggest for a goal, excluding ones the user already has. */
 export function suggestTargets(goal: string, existing: string[], limit = 8): { name: string; icon: string }[] {
-  const have = new Set(existing.map((e) => e.trim().toLowerCase()))
-  const out: Area[] = []
-  for (const a of [...ranked(goal), ...GENERAL.map((n) => AREAS.find((x) => x.name === n)!)]) {
-    if (!out.includes(a) && !have.has(a.name.toLowerCase())) out.push(a)
+  const out: { name: string; icon: string }[] = []
+  const taken = (name: string, aliases: string[] = [], keywords: string[] = []) =>
+    [...existing, ...out.map((o) => o.name)].some((e) => covers(e, name, aliases, keywords) || keywords.some((k) => normalise(k).trim() === normalise(e).trim()))
+  const add = (name: string, icon: string, aliases?: string[], keywords?: string[]) => {
+    if (out.length < limit && !taken(name, aliases, keywords)) out.push({ name, icon })
   }
-  return out.slice(0, limit).map((a) => ({ name: a.name, icon: a.icon }))
+  const tpl = matchGoal(goal)
+  for (const t of tpl?.targets ?? []) add(t.name, t.icon, t.aliases)
+  for (const a of rankedAreas(goal)) add(a.name, a.icon, undefined, a.keywords)
+  for (const n of GENERAL) {
+    const a = AREAS.find((x) => x.name === n)!
+    add(a.name, a.icon, undefined, a.keywords)
+  }
+  return out
 }
 
-/** Habit ideas for a target (falling back to the goal), excluding existing habit titles. */
+/**
+ * Habit ideas for a target, tailored to the goal when it matches a template:
+ * goal-specific habits for this target first, then the matching life area's habits.
+ * Existing habits (and near-duplicates of them) are skipped.
+ */
 export function suggestHabits(target: string, goal: string, existing: string[], limit = 6): HabitIdea[] {
-  const have = new Set(existing.map((e) => e.trim().toLowerCase()))
-  let areas = ranked(target)
-  if (!areas.length) areas = ranked(goal)
-  if (!areas.length) areas = [AREAS.find((a) => a.name === 'Mindset')!]
   const out: HabitIdea[] = []
-  for (const a of areas.slice(0, 2)) for (const h of a.habits) if (!have.has(h.title.toLowerCase()) && !out.some((o) => o.title === h.title)) out.push(h)
-  return out.slice(0, limit)
+  const push = (ideas: HabitIdea[]) => {
+    for (const h of ideas) {
+      if (out.length >= limit) return
+      if (notDuplicate(h.title, existing) && notDuplicate(h.title, out.map((o) => o.title))) out.push(h)
+    }
+  }
+  const tpl = matchGoal(goal)
+  if (tpl) {
+    const ranked = tpl.targets
+      .map((t) => ({ t, s: nameScore(target, t.name, t.aliases) }))
+      .filter((x) => x.s > 0)
+      .sort((a, b) => b.s - a.s)
+    if (ranked[0]) push(ranked[0].t.habits)
+  }
+  let areas = rankedAreas(target)
+  if (!areas.length) areas = rankedAreas(goal)
+  for (const a of areas.slice(0, 2)) push(a.habits)
+  if (!out.length) push(AREAS.find((a) => a.name === 'Mindset')!.habits)
+  return out
 }
 
-/** Best-guess icon for a title, or undefined if nothing matches. */
+/** Best-guess icon for a target or goal title. */
 export function guessIcon(title: string): string | undefined {
-  return ranked(title)[0]?.icon
+  const area = rankedAreas(title)[0]
+  if (area) return area.icon
+  for (const g of GOALS) for (const t of g.targets) if (nameScore(title, t.name, t.aliases) >= 6) return t.icon
+  return matchGoal(title)?.icon
+}
+
+/** Icon for the central goal: the matching template's icon first. */
+export function guessGoalIcon(goal: string): string | undefined {
+  return matchGoal(goal)?.icon ?? rankedAreas(goal)[0]?.icon
 }

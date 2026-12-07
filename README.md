@@ -17,8 +17,11 @@ analytics. Everything is stored on your device in IndexedDB.
   habit shows a strip of its last 7 days.
   Tap a habit tile to tick it off for today (with a ripple in the target's colour);
   tap again to undo, or hold it to edit or move it.
-- **Suggestions**: offline ideas for targets (based on your goal) and habits (based on
-  the target), from a built-in library. Nothing is sent anywhere.
+- **Suggestions**: offline ideas from a built-in library (`src/lib/suggestionLibrary.ts`)
+  of about 40 goal templates and 60 life areas. A goal like "run a marathon" or "be the
+  best version of myself" suggests a full set of eight targets, and each target's habit
+  ideas are tailored to the goal. Ideas you already have, even worded differently, are
+  skipped. Nothing is sent anywhere.
 - **Nightly check-in**: only today's habits, large tap targets, weekly and monthly
   progress (`2/3 this week`), and back-filling up to 14 days.
 - **Reflection**: after the check-in, a short guided review: what went well, what to

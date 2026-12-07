@@ -1,6 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie'
 import { TARGET_COLORS, type CheckIn, type DayNote, type Goal, type Habit, type Settings, type Target } from './types'
-import { guessIcon } from '../lib/suggestions'
+import { guessGoalIcon, guessIcon } from '../lib/suggestions'
 
 export class NinefoldDB extends Dexie {
   goals!: EntityTable<Goal, 'id'>
@@ -35,7 +35,18 @@ export class NinefoldDB extends Dexie {
           .table<Goal, string>('goals')
           .toCollection()
           .modify((g) => {
-            if (!g.icon) g.icon = guessIcon(g.title) ?? 'target'
+            if (!g.icon) g.icon = guessGoalIcon(g.title) ?? 'target'
+          })
+      })
+    // v3: the broader suggestion library recognises more target names; fill missing icons.
+    this.version(3)
+      .stores({})
+      .upgrade(async (tx) => {
+        await tx
+          .table<Target, string>('targets')
+          .toCollection()
+          .modify((t) => {
+            if (!t.icon) t.icon = guessIcon(t.title)
           })
       })
   }

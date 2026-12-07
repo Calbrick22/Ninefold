@@ -5,7 +5,7 @@ import { MinusIcon, PlusIcon } from './Icons'
 import { useFeedback } from './Feedback'
 import { TARGET_COLORS, type Frequency, type Goal, type Habit, type Target } from '../db/types'
 import { ICON_NAMES, NfIcon } from '../lib/icons'
-import { guessIcon, suggestHabits, suggestTargets, type HabitIdea } from '../lib/suggestions'
+import { guessGoalIcon, guessIcon, suggestHabits, suggestTargets, type HabitIdea } from '../lib/suggestions'
 import { useAppData } from '../hooks/useAppData'
 import { SparkIcon } from './Icons'
 import { archiveHabit, archiveTarget, deleteHabit, deleteTarget, saveGoal, saveHabit, saveTarget } from '../db/actions'
@@ -57,7 +57,7 @@ function GoalSheet({ open, goal, onClose }: { open: boolean; goal?: Goal; onClos
   }, [open, goal])
 
   const save = async () => {
-    await saveGoal({ title: title.trim(), description: description.trim() || undefined, targetDate: targetDate || undefined, icon: icon ?? guessIcon(title) ?? 'target' })
+    await saveGoal({ title: title.trim(), description: description.trim() || undefined, targetDate: targetDate || undefined, icon: icon ?? guessGoalIcon(title) ?? 'target' })
     onClose()
   }
 
@@ -74,7 +74,7 @@ function GoalSheet({ open, goal, onClose }: { open: boolean; goal?: Goal; onClos
           <Label>Goal</Label>
           <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Run a marathon under 3:30" autoFocus />
         </label>
-        <IconPicker value={icon ?? guessIcon(title) ?? 'target'} onChange={setIcon} />
+        <IconPicker value={icon ?? guessGoalIcon(title) ?? 'target'} onChange={setIcon} />
         <label>
           <Label>Why this matters (optional)</Label>
           <textarea className="field min-h-20 resize-none" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="The reason you'll come back to on hard days" />

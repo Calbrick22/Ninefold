@@ -12,7 +12,7 @@ import {
   type Target,
 } from './types'
 import { logicalDay } from '../lib/dates'
-import { guessIcon } from '../lib/suggestions'
+import { guessGoalIcon, guessIcon } from '../lib/suggestions'
 import { TARGET_COLORS } from './types'
 
 export async function getSettings(): Promise<Settings> {
@@ -39,7 +39,7 @@ async function markStarted() {
 
 export async function saveGoal(data: Pick<Goal, 'title' | 'description' | 'targetDate' | 'icon'>): Promise<Goal> {
   const existing = await db.goals.toCollection().first()
-  const icon = data.icon ?? existing?.icon ?? guessIcon(data.title) ?? 'target'
+  const icon = data.icon ?? existing?.icon ?? guessGoalIcon(data.title) ?? 'target'
   const goal: Goal = existing ? { ...existing, ...data, icon } : { id: uid(), createdAt: Date.now(), ...data, icon }
   await db.goals.put(goal)
   await markStarted()
