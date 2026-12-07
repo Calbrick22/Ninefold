@@ -15,6 +15,8 @@ analytics. Everything is stored on your device in IndexedDB.
   and colour-lit glass tile, with two rings: today (outer) and the last 7 days (inner,
   red to green). The goal shows its icon inside a 7-day habit health ring, and each
   habit shows a strip of its last 7 days.
+  Tap a habit tile to tick it off for today (with a ripple in the target's colour);
+  tap again to undo, or hold it to edit or move it.
 - **Suggestions**: offline ideas for targets (based on your goal) and habits (based on
   the target), from a built-in library. Nothing is sent anywhere.
 - **Nightly check-in**: only today's habits, large tap targets, weekly and monthly

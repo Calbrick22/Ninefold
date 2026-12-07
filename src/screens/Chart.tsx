@@ -1,5 +1,5 @@
-import { AnimatePresence, LayoutGroup, motion } from 'framer-motion'
-import { useMemo, useState, type ReactNode } from 'react'
+import { AnimatePresence, LayoutGroup, animate, motion, useReducedMotion } from 'framer-motion'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { format } from 'date-fns'
 import { useAppData } from '../hooks/useAppData'
@@ -11,7 +11,8 @@ import { pct } from '../lib/color'
 import { hueGlass, hueOrAccent } from '../lib/tint'
 import { NfIcon } from '../lib/icons'
 import { Rings } from '../components/Rings'
-import { moveHabit } from '../db/actions'
+import { moveHabit, setCount } from '../db/actions'
+import { Ripples, type RippleItem } from '../components/Ripple'
 import type { Habit, Target } from '../db/types'
 import { ProgressRing } from '../components/ProgressRing'
 import { EditSheets, type EditState } from '../components/EditSheets'
@@ -125,7 +126,7 @@ export function ChartScreen() {
                       Done moving
                     </button>
                   ) : (
-                    <span className="text-xs text-faint">Long-press a habit to move it</span>
+                    <span className="text-xs text-faint">Tap to tick off · hold to edit</span>
                   )}
                 </motion.div>
               )}
@@ -150,9 +151,14 @@ export function ChartScreen() {
                         setMoving(null)
                       } else setEdit({ kind: 'habit', targetId: focus.id, position, habit })
                     }}
+                    onToggle={(h) => {
+                      const ticked = countOn(scoring, h.id, today) > 0
+                      haptic(ticked ? 6 : [10, 40, 14])
+                      void setCount(h.id, today, ticked ? 0 : 1)
+                    }}
                     onLongPress={(h) => {
                       haptic(15)
-                      setMoving(h.id)
+                      setEdit({ kind: 'habit', targetId: h.targetId, position: h.position, habit: h })
                     }}
                   />
                 ) : (
@@ -194,7 +200,15 @@ export function ChartScreen() {
         <p className="mt-5 text-center text-sm text-muted">Tap a target to open it and add the habits that build it.</p>
       )}
 
-      <EditSheets state={edit} onClose={() => setEdit(null)} goal={goal} />
+      <EditSheets
+        state={edit}
+        onClose={() => setEdit(null)}
+        goal={goal}
+        onMoveHabit={(h) => {
+          setEdit(null)
+          setMoving(h.id)
+        }}
+      />
     </div>
   )
 }
@@ -371,6 +385,7 @@ function TargetBlock({
   moving,
   onEditTarget,
   onHabit,
+  onToggle,
   onLongPress,
 }: {
   target: Target
@@ -380,6 +395,7 @@ function TargetBlock({
   moving: string | null
   onEditTarget: () => void
   onHabit: (position: number, habit?: Habit) => void
+  onToggle: (h: Habit) => void
   onLongPress: (h: Habit) => void
 }) {
   const { scoring, today } = useAppData()
@@ -429,12 +445,13 @@ function TargetBlock({
               streak={habitStreak(scoring, h, today)}
               week={h.frequency === 'daily' ? lastDays(scoring, h, today) : undefined}
               color={target.color}
-              doneToday={h.frequency === 'daily' ? countOn(scoring, h.id, today) > 0 : periodProgress(scoring, h, today).met}
+              ticked={countOn(scoring, h.id, today) > 0}
+              periodMet={h.frequency !== 'daily' && periodProgress(scoring, h, today).met}
               progress={h.frequency === 'daily' ? undefined : periodProgress(scoring, h, today)}
               moving={!!moving}
               picked={movingHabit?.id === h.id}
-              onClick={() => onHabit(position, h)}
-              onLongPress={() => onLongPress(h)}
+              onTap={() => (moving ? onHabit(position, h) : onToggle(h))}
+              onLongPress={() => !moving && onLongPress(h)}
             />
           )
         })}
@@ -449,11 +466,12 @@ function HabitCell({
   streak,
   week,
   color,
-  doneToday,
+  ticked,
+  periodMet,
   progress,
   moving,
   picked,
-  onClick,
+  onTap,
   onLongPress,
 }: {
   habit: Habit
@@ -461,69 +479,121 @@ function HabitCell({
   streak: number
   week?: (boolean | null)[]
   color?: string
-  doneToday: boolean
+  /** Ticked off today. */
+  ticked: boolean
+  /** Weekly/monthly target already met this period. */
+  periodMet: boolean
   progress?: { count: number; target: number }
   moving: boolean
   picked: boolean
-  onClick: () => void
+  onTap: () => void
   onLongPress: () => void
 }) {
   const lp = useLongPress(onLongPress)
   const { consumeClick, ...handlers } = lp
+  const reduce = useReducedMotion()
+  const ref = useRef<HTMLButtonElement>(null)
+  const [ripples, setRipples] = useState<RippleItem[]>([])
+  const nextId = useRef(0)
+  const hue = hueOrAccent(color)
+  // Ripples need a real colour (CSS vars don't work inside color-mix gradients on all browsers).
+  const rippleColor = color ?? 'oklch(0.82 0.12 182)'
+
+  const tap = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (consumeClick()) return
+    if (!moving && !ticked && ref.current && !reduce) {
+      const r = ref.current.getBoundingClientRect()
+      // Keyboard activation has no pointer position: ripple from the centre.
+      const x = e.clientX || e.clientY ? e.clientX - r.left : r.width / 2
+      const y = e.clientX || e.clientY ? e.clientY - r.top : r.height / 2
+      const id = nextId.current++
+      setRipples((rs) => [...rs, { id, x, y, diag: Math.hypot(r.width, r.height) }])
+      window.setTimeout(() => setRipples((rs) => rs.filter((q) => q.id !== id)), 1500)
+      animate(ref.current, { scale: [0.93, 1.045, 1] }, { duration: 0.45, ease: 'easeOut' })
+    } else if (!moving && ticked && ref.current && !reduce) {
+      animate(ref.current, { scale: [0.96, 1] }, { duration: 0.25 })
+    }
+    onTap()
+  }
+
+  const done = ticked || periodMet
   return (
     <motion.button
+      ref={ref}
       {...handlers}
       initial={{ opacity: 0, scale: 0.85 }}
       animate={{ opacity: 1, scale: picked ? 1.06 : 1 }}
       exit={{ opacity: 0 }}
       transition={{ ...spring, delay: 0.1 + index * 0.03 }}
-      onClick={() => {
-        if (consumeClick()) return
-        onClick()
-      }}
-      className={`tile relative flex select-none flex-col justify-between overflow-hidden rounded-[18px] p-2 text-left [-webkit-touch-callout:none] ${
+      whileTap={moving ? undefined : { scale: 0.95 }}
+      onClick={tap}
+      role={moving ? undefined : 'checkbox'}
+      aria-checked={moving ? undefined : ticked}
+      className={`tile relative flex select-none flex-col justify-between rounded-[18px] p-2 text-left [-webkit-touch-callout:none] ${
         moving && !picked ? 'wiggle' : ''
-      } ${picked ? 'ring-2 ring-accent' : ''}`}
-      aria-label={`${habit.title}, ${habit.frequency}, streak ${streak}${doneToday ? ', done' : ''}`}
+      } ${picked ? 'ring-2 ring-accent' : ''} ${ripples.length ? 'z-10' : ''}`}
+      style={{
+        backgroundColor: ticked ? `color-mix(in oklab, ${hue} var(--hue-a1), transparent)` : undefined,
+        borderColor: ticked ? `color-mix(in oklab, ${hue} 65%, transparent)` : undefined,
+        boxShadow: ticked ? `0 8px 24px -14px ${hue}` : undefined,
+        transition: 'background-color 0.45s ease, border-color 0.45s ease, box-shadow 0.45s ease',
+      }}
+      aria-label={`${habit.title}, ${habit.frequency}, streak ${streak}. ${ticked ? 'Done today, tap to undo' : 'Tap to tick off today'}`}
     >
-      {doneToday && (
-        <span className="absolute right-2 top-2 grid h-4 w-4 place-items-center rounded-full bg-accent text-on-accent">
-          <CheckIcon size={11} strokeWidth={3} />
-        </span>
-      )}
-      <span className={`line-clamp-3 text-[12px] font-medium leading-snug ${doneToday ? 'pr-4' : ''}`}>{habit.title}</span>
-      <span className="flex flex-col gap-1.5">
-      {week ? (
-        <span className="flex gap-[3px]" aria-label={`Last 7 days: ${week.filter(Boolean).length} done`}>
-          {week.map((d, i) => (
-            <span
-              key={i}
-              className="h-[5px] flex-1 rounded-full"
-              style={{ background: d === null ? 'transparent' : d ? hueOrAccent(color) : 'var(--hairline)', border: d === null ? '1px dashed var(--hairline)' : undefined }}
-            />
-          ))}
-        </span>
-      ) : (
-        progress && (
-          <span className="h-[5px] overflow-hidden rounded-full bg-[var(--hairline)]">
-            <span className="block h-full rounded-full" style={{ width: `${Math.min(1, progress.count / progress.target) * 100}%`, background: hueOrAccent(color) }} />
-          </span>
-        )
-      )}
-      <span className="flex items-center gap-1.5">
-        <FreqBadge frequency={habit.frequency} />
-        {progress && (
-          <span className="tabular text-[10px] text-muted">
-            {Math.min(progress.count, progress.target)}/{progress.target}
-          </span>
+      <Ripples items={ripples} color={rippleColor} />
+      <AnimatePresence>
+        {done && (
+          <motion.span
+            initial={reduce ? false : { scale: 0, rotate: -45 }}
+            animate={{ scale: 1, rotate: 0 }}
+            exit={{ scale: 0, opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 500, damping: 22, delay: ticked ? 0.08 : 0 }}
+            className="absolute right-2 top-2 grid h-[18px] w-[18px] place-items-center rounded-full text-[#10121f]"
+            style={{ background: ticked ? hue : 'var(--hairline)', color: ticked ? '#10121f' : 'var(--muted)' }}
+          >
+            <CheckIcon size={12} strokeWidth={3} />
+          </motion.span>
         )}
-        {streak > 0 && (
-          <span className="tabular ml-auto flex items-center text-[10px] font-semibold text-[oklch(0.75_0.16_55)]" title={`${streak} ${habit.frequency === 'daily' ? 'day' : habit.frequency === 'weekly' ? 'week' : 'month'} streak`}>
-            <FlameIcon size={11} />
-            {streak}
+      </AnimatePresence>
+      <span className={`relative line-clamp-3 text-[12px] font-medium leading-snug ${done ? 'pr-5' : ''}`}>{habit.title}</span>
+      <span className="relative flex flex-col gap-1.5">
+        {week ? (
+          <span className="flex gap-[3px]" aria-label={`Last 7 days: ${week.filter(Boolean).length} done`}>
+            {week.map((d, i) => (
+              <span
+                key={i}
+                className="h-[5px] flex-1 rounded-full transition-colors duration-500"
+                style={{ background: d === null ? 'transparent' : d ? hue : 'var(--hairline)', border: d === null ? '1px dashed var(--hairline)' : undefined }}
+              />
+            ))}
           </span>
+        ) : (
+          progress && (
+            <span className="h-[5px] overflow-hidden rounded-full bg-[var(--hairline)]">
+              <motion.span
+                className="block h-full rounded-full"
+                initial={false}
+                animate={{ width: `${Math.min(1, progress.count / progress.target) * 100}%` }}
+                transition={{ type: 'spring', stiffness: 200, damping: 26 }}
+                style={{ background: hue }}
+              />
+            </span>
+          )
         )}
-      </span>
+        <span className="flex items-center gap-1.5">
+          <FreqBadge frequency={habit.frequency} />
+          {progress && (
+            <span className="tabular text-[10px] text-muted">
+              {Math.min(progress.count, progress.target)}/{progress.target}
+            </span>
+          )}
+          {streak > 0 && (
+            <span className="tabular ml-auto flex items-center text-[10px] font-semibold text-[oklch(0.75_0.16_55)]" title={`${streak} ${habit.frequency === 'daily' ? 'day' : habit.frequency === 'weekly' ? 'week' : 'month'} streak`}>
+              <FlameIcon size={11} />
+              {streak}
+            </span>
+          )}
+        </span>
       </span>
     </motion.button>
   )

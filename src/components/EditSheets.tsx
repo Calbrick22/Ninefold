@@ -17,12 +17,23 @@ export type EditState =
   | { kind: 'habit'; targetId: string; position: number; habit?: Habit }
   | null
 
-export function EditSheets({ state, onClose, goal }: { state: EditState; onClose: () => void; goal?: Goal }) {
+export function EditSheets({
+  state,
+  onClose,
+  goal,
+  onMoveHabit,
+}: {
+  state: EditState
+  onClose: () => void
+  goal?: Goal
+  /** Offered for existing habits: enter move mode on the chart. */
+  onMoveHabit?: (h: Habit) => void
+}) {
   return (
     <>
       <GoalSheet open={state?.kind === 'goal'} goal={goal} onClose={onClose} />
       <TargetSheet open={state?.kind === 'target'} state={state?.kind === 'target' ? state : undefined} onClose={onClose} />
-      <HabitSheet open={state?.kind === 'habit'} state={state?.kind === 'habit' ? state : undefined} onClose={onClose} />
+      <HabitSheet open={state?.kind === 'habit'} state={state?.kind === 'habit' ? state : undefined} onClose={onClose} onMove={onMoveHabit} />
     </>
   )
 }
@@ -201,10 +212,12 @@ function HabitSheet({
   open,
   state,
   onClose,
+  onMove,
 }: {
   open: boolean
   state?: { targetId: string; position: number; habit?: Habit }
   onClose: () => void
+  onMove?: (h: Habit) => void
 }) {
   const { confirm } = useFeedback()
   const [title, setTitle] = useState('')
@@ -308,6 +321,11 @@ function HabitSheet({
         <Button type="submit" disabled={!title.trim()}>
           {habit ? 'Save' : 'Add habit'}
         </Button>
+        {habit && onMove && (
+          <Button type="button" variant="subtle" onClick={() => onMove(habit)}>
+            Move to another slot
+          </Button>
+        )}
         {habit && (
           <div className="flex gap-3">
             <Button type="button" variant="subtle" className="flex-1" onClick={archive}>
@@ -318,7 +336,6 @@ function HabitSheet({
             </Button>
           </div>
         )}
-        {habit && <p className="text-center text-xs text-faint">Tip: long-press a habit on the chart to move it.</p>}
       </form>
     </Sheet>
   )
