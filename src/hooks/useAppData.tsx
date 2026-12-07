@@ -66,9 +66,11 @@ export function AppDataProvider({ children, fallback }: { children: ReactNode; f
     const habits = raw.allHabits
       .filter((h) => !h.archived && liveTargetIds.has(h.targetId))
       .sort((a, b) => a.position - b.position)
-    // A device that joined by syncing never ran onboarding: fall back to the first habit's start.
-    const startedOn =
-      raw.settings.startedOn ?? raw.allHabits.reduce<DayKey | undefined>((m, h) => (h.startDate && (!m || h.startDate < m) ? h.startDate : m), undefined)
+    // The chart starts at the earliest of the recorded start date and the first habit's start.
+    // Habits are synced, so every device agrees even before the start date itself has synced
+    // (or on a device that joined by signing in and never ran onboarding).
+    const firstHabit = raw.allHabits.reduce<DayKey | undefined>((m, h) => (h.startDate && (!m || h.startDate < m) ? h.startDate : m), undefined)
+    const startedOn = [raw.settings.startedOn, firstHabit].filter((d): d is DayKey => !!d).sort()[0]
     const scoring = createScoring({
       habits: raw.allHabits,
       targets: raw.allTargets,
