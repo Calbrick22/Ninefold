@@ -55,7 +55,13 @@ export interface CheckIn {
 
 export interface DayNote {
   date: DayKey
+  /** Free-text reflection from older versions (kept for history). */
   reflection?: string
+  /** Evening review prompts. */
+  wentWell?: string
+  improve?: string
+  /** Up to three things the user is grateful for. */
+  grateful?: string[]
   /** Set when the user finished the nightly check-in for this day. */
   doneAt?: number
 }

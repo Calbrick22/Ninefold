@@ -1,5 +1,5 @@
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { format } from 'date-fns'
 import { useAppData } from '../hooks/useAppData'
@@ -12,15 +12,14 @@ import type { DayKey, Habit, Target } from '../db/types'
 import { Button } from '../components/ui'
 import { NfIcon } from '../lib/icons'
 import { hueGlass } from '../lib/tint'
-import { CheckIcon, ChevronLeft, ChevronRight, FlameIcon, MinusIcon, PlusIcon } from '../components/Icons'
+import { ChevronLeft, ChevronRight, FlameIcon, MinusIcon, PlusIcon } from '../components/Icons'
 
 const MAX_BACK = 14
 
 export function CheckInScreen() {
-  const { targets, habits, scoring, today, notes } = useAppData()
+  const { targets, habits, scoring, today } = useAppData()
   const navigate = useNavigate()
   const [date, setDate] = useState<DayKey>(today)
-  const [celebrate, setCelebrate] = useState<null | { perfect: boolean }>(null)
   const daysBack = diffDays(today, date)
 
   // Snap back to the valid range if the day rolls over while open.
@@ -67,9 +66,8 @@ export function CheckInScreen() {
   const finish = async () => {
     await saveNote(date, { doneAt: Date.now() })
     const perfect = total > 0 && doneCount === total
-    haptic(perfect ? [12, 60, 12, 60, 30] : [15, 50, 15])
-    setCelebrate({ perfect })
-    setTimeout(() => navigate('/'), perfect ? 1900 : 1300)
+    haptic([15, 50, 15])
+    navigate(`/reflect/${date}`, { state: { perfect, done: doneCount, total } })
   }
 
   const label = daysBack === 0 ? 'Tonight' : daysBack === 1 ? 'Last night' : format(fromKey(date), 'EEE d MMM')
@@ -145,14 +143,12 @@ export function CheckInScreen() {
 
       {(total > 0 || metCount > 0) && (
         <>
-          <Reflection date={date} initial={notes.find((n) => n.date === date)?.reflection ?? ''} />
-          <Button className="mt-4 w-full !min-h-14 text-[17px]" onClick={finish}>
-            Done
+          <Button className="mt-6 w-full !min-h-14 text-[17px]" onClick={finish}>
+            Done, on to reflection
           </Button>
         </>
       )}
 
-      <Celebration state={celebrate} />
     </div>
   )
 }
@@ -315,89 +311,5 @@ function MetSection({ groups, date }: { groups: { target: Target; met: Habit[] }
         })}
       </div>
     </section>
-  )
-}
-
-function Reflection({ date, initial }: { date: DayKey; initial: string }) {
-  const [text, setText] = useState(initial)
-  const timer = useRef<number | undefined>(undefined)
-  const lastDate = useRef(date)
-  useEffect(() => {
-    if (lastDate.current !== date) {
-      lastDate.current = date
-      setText(initial)
-    }
-  }, [date, initial])
-  const onChange = (v: string) => {
-    setText(v)
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => void saveNote(date, { reflection: v.trim() || undefined }), 400)
-  }
-  return (
-    <label className="mt-5 block">
-      <span className="mb-2 block px-1 text-[13px] font-semibold uppercase tracking-[0.12em] text-muted">Reflection</span>
-      <textarea
-        rows={2}
-        value={text}
-        onChange={(e) => onChange(e.target.value)}
-        onBlur={() => void saveNote(date, { reflection: text.trim() || undefined })}
-        placeholder="What went well? What will you change tomorrow?"
-        className="field glass resize-none !rounded-[20px]"
-        maxLength={280}
-      />
-    </label>
-  )
-}
-
-function Celebration({ state }: { state: null | { perfect: boolean } }) {
-  const reduce = useReducedMotion()
-  const n = state?.perfect ? 28 : 12
-  const colors = ['var(--accent)', '#a78bfa', '#fbbf24', '#f472b6', '#60a5fa', '#34d399']
-  return (
-    <AnimatePresence>
-      {state && (
-        <motion.div
-          className="fixed inset-0 z-50 grid place-items-center bg-black/30 backdrop-blur-sm"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-        >
-          <div className="relative grid place-items-center">
-            {!reduce &&
-              Array.from({ length: n }, (_, i) => {
-                const angle = (i / n) * Math.PI * 2
-                const dist = (state.perfect ? 150 : 95) * (0.7 + ((i * 37) % 10) / 25)
-                return (
-                  <motion.span
-                    key={i}
-                    className="absolute rounded-full"
-                    style={{ width: i % 3 ? 8 : 12, height: i % 3 ? 8 : 12, background: colors[i % colors.length] }}
-                    initial={{ x: 0, y: 0, scale: 0, opacity: 1 }}
-                    animate={{ x: Math.cos(angle) * dist, y: Math.sin(angle) * dist, scale: [0, 1.2, 0.8], opacity: [1, 1, 0] }}
-                    transition={{ duration: state.perfect ? 1.3 : 0.9, ease: [0.2, 0.7, 0.3, 1], delay: 0.1 }}
-                  />
-                )
-              })}
-            <motion.div
-              className="grid place-items-center rounded-full bg-accent text-on-accent shadow-[0_0_80px_var(--accent)]"
-              style={{ width: state.perfect ? 120 : 96, height: state.perfect ? 120 : 96 }}
-              initial={{ scale: 0, rotate: -30 }}
-              animate={{ scale: 1, rotate: 0 }}
-              transition={{ type: 'spring', stiffness: 260, damping: 14 }}
-            >
-              <CheckIcon size={state.perfect ? 60 : 48} strokeWidth={2.6} />
-            </motion.div>
-            <motion.p
-              className="absolute top-full mt-6 whitespace-nowrap text-xl font-bold text-white"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.25 }}
-            >
-              {state.perfect ? 'Perfect night ✦' : 'Checked in'}
-            </motion.p>
-          </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
   )
 }

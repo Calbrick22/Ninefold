@@ -18,7 +18,10 @@ analytics. Everything is stored on your device in IndexedDB.
 - **Suggestions**: offline ideas for targets (based on your goal) and habits (based on
   the target), from a built-in library. Nothing is sent anywhere.
 - **Nightly check-in**: only today's habits, large tap targets, weekly and monthly
-  progress (`2/3 this week`), an optional reflection, and back-filling up to 14 days.
+  progress (`2/3 this week`), and back-filling up to 14 days.
+- **Reflection**: after the check-in, a short guided review: what went well, what to
+  improve tomorrow, and three things you're grateful for. Saved as you type, skippable,
+  and shown in the Insights day breakdown.
 - **Day boundary**: anything logged before 4:00am counts towards the previous night.
   You can change the cutoff in Settings.
 - **Insights**: a month or year heatmap, a per-day breakdown, streaks, per-target

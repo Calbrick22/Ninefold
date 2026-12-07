@@ -12,6 +12,7 @@ import { CheckInScreen } from './screens/CheckIn'
 import { InsightsScreen } from './screens/Insights'
 import { SettingsScreen } from './screens/Settings'
 import { Onboarding } from './screens/Onboarding'
+import { ReflectScreen } from './screens/Reflect'
 
 function Shell() {
   const data = useAppData()
@@ -59,6 +60,7 @@ function Shell() {
                 <Routes location={location}>
                   <Route path="/" element={<ChartScreen />} />
                   <Route path="/checkin" element={<CheckInScreen />} />
+                  <Route path="/reflect/:date" element={<ReflectScreen />} />
                   <Route path="/insights" element={<InsightsScreen />} />
                   <Route path="/settings" element={<SettingsScreen />} />
                   <Route path="*" element={<Navigate to="/" replace />} />

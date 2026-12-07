@@ -317,7 +317,42 @@ function DaySheet({ day, onClose }: { day: DayKey | null; onClose: () => void })
         </div>
       )}
       <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted">Reflection</h3>
-      <p className={`text-[15px] leading-relaxed ${note?.reflection ? '' : 'text-faint'}`}>{note?.reflection || 'No reflection written.'}</p>
+      {note?.wentWell || note?.improve || note?.grateful?.some(Boolean) || note?.reflection ? (
+        <dl className="flex flex-col gap-3 text-[15px] leading-relaxed">
+          {note.wentWell && (
+            <div>
+              <dt className="text-xs font-medium text-muted">What went well</dt>
+              <dd className="whitespace-pre-line">{note.wentWell}</dd>
+            </div>
+          )}
+          {note.improve && (
+            <div>
+              <dt className="text-xs font-medium text-muted">Improve tomorrow</dt>
+              <dd className="whitespace-pre-line">{note.improve}</dd>
+            </div>
+          )}
+          {note.grateful?.some(Boolean) && (
+            <div>
+              <dt className="text-xs font-medium text-muted">Grateful for</dt>
+              <dd>
+                <ol className="list-decimal pl-5">
+                  {note.grateful.filter(Boolean).map((g, i) => (
+                    <li key={i}>{g}</li>
+                  ))}
+                </ol>
+              </dd>
+            </div>
+          )}
+          {note.reflection && (
+            <div>
+              <dt className="text-xs font-medium text-muted">Notes</dt>
+              <dd className="whitespace-pre-line">{note.reflection}</dd>
+            </div>
+          )}
+        </dl>
+      ) : (
+        <p className="text-[15px] text-faint">No reflection written.</p>
+      )}
     </Sheet>
   )
 }

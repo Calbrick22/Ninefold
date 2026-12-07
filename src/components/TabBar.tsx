@@ -19,7 +19,7 @@ export function TabBar() {
     >
       <div className="glass-strong flex w-full max-w-md items-stretch rounded-[26px] p-1.5">
         {TABS.map(({ to, label, Icon }) => {
-          const active = to === '/' ? pathname === '/' : pathname.startsWith(to)
+          const active = to === '/' ? pathname === '/' : pathname.startsWith(to) || (to === '/checkin' && pathname.startsWith('/reflect'))
           return (
             <NavLink
               key={to}
