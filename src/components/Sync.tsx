@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useObservable } from 'dexie-react-hooks'
 import { formatDistanceToNow } from 'date-fns'
 import type { DXCAlert, DXCInputField, DXCUserInteraction, SyncState, UserLogin } from 'dexie-cloud-addon'
-import { db, normaliseSyncUrl, setSyncUrl, syncEnabled, syncUrl } from '../db/db'
+import { db, normaliseSyncUrl, savedSyncUrl, setSyncUrl, syncEnabled, syncUrl } from '../db/db'
 import { getSettings, updateSettings } from '../db/actions'
 import { Sheet } from './Sheet'
 import { Button } from './ui'
@@ -176,10 +176,51 @@ function SignInSheet({ interaction }: { interaction?: DXCUserInteraction }) {
   )
 }
 
+// ── First sync on start-up ──────────────────────────────────────────────
+
+/**
+ * While a signed-in device does its first full sync, the database waits for it before
+ * showing anything. If that takes a while, explain, show progress, and offer a way out.
+ */
+export function FirstSyncNotice() {
+  const [slow, setSlow] = useState(false)
+  const state = useObservable(db.cloud.syncState)
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 6000)
+    return () => clearTimeout(t)
+  }, [])
+  if (!syncEnabled || !slow) return null
+  const detail =
+    state?.phase === 'error'
+      ? `Problem: ${state.error?.message ?? 'unknown error'}`
+      : state?.phase === 'offline' || state?.status === 'offline'
+        ? 'This device looks offline.'
+        : state?.phase === 'pulling'
+          ? 'Downloading your chart…'
+          : state?.phase === 'pushing'
+            ? 'Uploading changes…'
+            : `Waiting for the sync server… (${state?.status ?? 'starting'})`
+  return (
+    <div className="glass-strong mx-auto mt-8 max-w-sm rounded-[24px] p-5 text-center">
+      <p className="font-semibold">Syncing your chart</p>
+      <p className="mt-1 text-sm text-muted">{detail}</p>
+      <div className="mt-4 flex flex-col gap-2">
+        <Button variant="subtle" onClick={() => location.reload()}>
+          Try again
+        </Button>
+        <Button variant="ghost" onClick={() => turnOffSync()}>
+          Use without sync for now
+        </Button>
+      </div>
+      <p className="mt-3 text-xs text-faint">You can turn sync back on in Settings.</p>
+    </div>
+  )
+}
+
 // ── Setting the sync address ────────────────────────────────────────────
 
 export function SyncSetupSheet({ open, onClose, fromOnboarding }: { open: boolean; onClose: () => void; fromOnboarding?: boolean }) {
-  const [value, setValue] = useState('')
+  const [value, setValue] = useState(() => (import.meta.env.VITE_SYNC_URL ? '' : (savedSyncUrl() ?? '')))
   const [error, setError] = useState('')
   const url = normaliseSyncUrl(value)
   const hasBuiltIn = !!import.meta.env.VITE_SYNC_URL

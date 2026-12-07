@@ -4,6 +4,7 @@ import { db } from '../db/db'
 import { DEFAULT_SETTINGS, type CheckIn, type DayKey, type DayNote, type Goal, type Habit, type Settings, type Target } from '../db/types'
 import { createContext as createScoring, type ScoringContext } from '../lib/scoring'
 import { logicalDay } from '../lib/dates'
+import { mergeNotes } from '../lib/notes'
 
 export interface AppData {
   goal?: Goal
@@ -48,7 +49,7 @@ export function AppDataProvider({ children, fallback }: { children: ReactNode; f
       db.targets.toArray(),
       db.habits.toArray(),
       db.checkIns.toArray(),
-      db.notes.toArray(),
+      db.days.toArray().then(mergeNotes),
       db.settings.get('settings'),
     ])
     return { goal, allTargets, allHabits, checkIns, notes, settings: { ...DEFAULT_SETTINGS, ...(settings ?? {}) } }

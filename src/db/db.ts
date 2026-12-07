@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import dexieCloud from 'dexie-cloud-addon'
+import dexieCloud, { type DexieCloudOptions } from 'dexie-cloud-addon'
 import { TARGET_COLORS, type CheckIn, type DayNote, type Goal, type Habit, type Settings, type Target } from './types'
 import { guessGoalIcon, guessIcon } from '../lib/suggestions'
 
@@ -8,8 +8,11 @@ export class NinefoldDB extends Dexie {
   targets!: EntityTable<Target, 'id'>
   habits!: EntityTable<Habit, 'id'>
   checkIns!: EntityTable<CheckIn, 'id'>
-  /** Day notes (check-in done + reflection), keyed by `noteId(date)`. */
-  notes!: EntityTable<DayNote, 'id'>
+  /**
+   * Day notes (check-in done + reflection). Random ids, so a day can (rarely) have one note
+   * per device; `mergeNotes` combines them when read.
+   */
+  days!: EntityTable<DayNote, 'id'>
   settings!: EntityTable<Settings, 'id'>
 
   constructor() {
@@ -57,17 +60,20 @@ export class NinefoldDB extends Dexie {
       .stores({ notes: 'id, date', dayNotes: null })
       .upgrade(async (tx) => {
         const old = await tx.table<Omit<DayNote, 'id'>, string>('dayNotes').toArray()
-        await tx.table<DayNote, string>('notes').bulkPut(old.map((n) => ({ ...n, id: noteId(n.date) })))
+        await tx.table<DayNote, string>('notes').bulkPut(old.map((n) => ({ ...n, id: `#note:${n.date}` })))
+      })
+    // v5: v4's per-user "#" ids weren't uploaded by sync (and were dropped on first sign-in),
+    // so notes move again, to a fresh table with ordinary random ids. Being a new table, sync
+    // uploads everything in it the next time a signed-in device syncs.
+    this.version(5)
+      .stores({ days: 'id, date', notes: null })
+      .upgrade(async (tx) => {
+        const old = await tx.table<DayNote & { owner?: string; realmId?: string; $ts?: number }, string>('notes').toArray()
+        await tx.table<DayNote, string>('days').bulkPut(
+          old.map(({ owner, realmId, $ts, ...n }) => (void owner, void realmId, void $ts, { ...n, id: uid() })),
+        )
       })
   }
-}
-
-/**
- * A note's id. The leading `#` makes it a private id in Dexie Cloud: unique per signed-in
- * user, so the same day's note from two devices merges into one.
- */
-export function noteId(date: string): string {
-  return `#note:${date}`
 }
 
 export const db = new NinefoldDB()
@@ -78,6 +84,15 @@ export const db = new NinefoldDB()
 
 const SYNC_URL_KEY = 'ninefold-sync-url'
 const SYNC_OFF_KEY = 'ninefold-sync-off'
+
+/** The address last used on this device, even if sync is now off (to prefill set-up). */
+export function savedSyncUrl(): string | undefined {
+  try {
+    return localStorage.getItem(SYNC_URL_KEY) || import.meta.env.VITE_SYNC_URL || undefined
+  } catch {
+    return undefined
+  }
+}
 
 export function syncUrl(): string | undefined {
   try {
@@ -107,8 +122,7 @@ export function setSyncUrl(url: string | undefined) {
     localStorage.setItem(SYNC_URL_KEY, url)
     localStorage.removeItem(SYNC_OFF_KEY)
   } else {
-    localStorage.removeItem(SYNC_URL_KEY)
-    // Also opt out of a built-in address, if there is one.
+    // Keep the address so turning sync back on is one tap; also opts out of a built-in one.
     localStorage.setItem(SYNC_OFF_KEY, '1')
   }
 }
@@ -125,6 +139,10 @@ if (url) {
     nameSuffix: false,
     // Theme, reminder time and similar are per-device preferences.
     unsyncedTables: ['settings'],
+    // Test builds only: let an automated check supply sign-in tokens.
+    ...(import.meta.env.VITE_EXPOSE_DB && (globalThis as { __fetchTokens?: never }).__fetchTokens
+      ? { fetchTokens: (globalThis as unknown as { __fetchTokens: NonNullable<DexieCloudOptions['fetchTokens']> }).__fetchTokens }
+      : {}),
   })
 }
 export const syncEnabled = !!url
@@ -132,3 +150,6 @@ export const syncEnabled = !!url
 export function uid(): string {
   return crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 }
+
+// Test builds only: expose the database for automated sync checks.
+if (import.meta.env.VITE_EXPOSE_DB) (globalThis as unknown as { __db: NinefoldDB }).__db = db

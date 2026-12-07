@@ -54,9 +54,10 @@ export interface CheckIn {
 }
 
 export interface DayNote {
-  /** `noteId(date)`: one note per day. */
   id: string
   date: DayKey
+  /** Last edit, used to merge notes for the same day written on different devices. */
+  updatedAt?: number
   /** Free-text reflection from older versions (kept for history). */
   reflection?: string
   /** Evening review prompts. */
