@@ -69,6 +69,15 @@ export interface DayNote {
   doneAt?: number
 }
 
+/** Shared (synced) settings that change what the data means. See `mergePrefs`. */
+export interface SharedPrefs {
+  id: string
+  dayCutoffHour?: number
+  /** When dayCutoffHour was chosen; the newest choice wins across devices. */
+  cutoffAt?: number
+  startedOn?: DayKey
+}
+
 export type ThemeMode = 'light' | 'dark' | 'system'
 
 export interface Settings {

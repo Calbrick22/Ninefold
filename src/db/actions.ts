@@ -1,5 +1,6 @@
 import { db, uid } from './db'
 import { latestNote, mergeNotes } from '../lib/notes'
+import { mergePrefs } from '../lib/prefs'
 import {
   DEFAULT_SETTINGS,
   MAX_HABITS_PER_TARGET,
@@ -10,6 +11,7 @@ import {
   type Goal,
   type Habit,
   type Settings,
+  type SharedPrefs,
   type Target,
 } from './types'
 import { logicalDay } from '../lib/dates'
@@ -17,13 +19,30 @@ import { guessGoalIcon, guessIcon } from '../lib/suggestions'
 import { TARGET_COLORS } from './types'
 
 export async function getSettings(): Promise<Settings> {
-  return { ...DEFAULT_SETTINGS, ...((await db.settings.get('settings')) ?? {}) }
+  const [local, shared] = await Promise.all([db.settings.get('settings'), db.prefs.toArray()])
+  return { ...DEFAULT_SETTINGS, ...(local ?? {}), ...mergePrefs(shared) }
 }
 
 export async function updateSettings(patch: Partial<Settings>) {
   const current = await getSettings()
   await db.settings.put({ ...current, ...patch, id: 'settings' })
   if (patch.theme) localStorage.setItem('ninefold-theme', patch.theme)
+  if (patch.dayCutoffHour !== undefined || patch.startedOn) await saveSharedPrefs(patch)
+}
+
+/** Writes this device's shared-preferences record (one per device, reused). */
+async function saveSharedPrefs(patch: Partial<Settings>) {
+  const rows = await db.prefs.toArray()
+  const mine = rows.find((r) => r.id === localStorage.getItem('ninefold-prefs-id')) ?? undefined
+  const id = mine?.id ?? uid()
+  localStorage.setItem('ninefold-prefs-id', id)
+  const next: SharedPrefs = { ...(mine ?? {}), id }
+  if (patch.dayCutoffHour !== undefined) {
+    next.dayCutoffHour = patch.dayCutoffHour
+    next.cutoffAt = Date.now()
+  }
+  if (patch.startedOn && (!next.startedOn || patch.startedOn < next.startedOn)) next.startedOn = patch.startedOn
+  await db.prefs.put(next)
 }
 
 export async function today(): Promise<DayKey> {
@@ -268,12 +287,14 @@ export async function importData(backup: BackupFile) {
     await db.days.bulkPut(mergeNotes(plain(backup.dayNotes as DayNote[])).map((n) => ({ ...n, id: uid() })))
     await db.settings.put({ ...current, ...(backup.settings ?? {}), id: 'settings', onboarded: true })
   })
+  if (backup.settings) await saveSharedPrefs({ dayCutoffHour: backup.settings.dayCutoffHour, startedOn: backup.settings.startedOn })
   if (backup.settings?.theme) localStorage.setItem('ninefold-theme', backup.settings.theme)
 }
 
 export async function resetAll() {
-  await db.transaction('rw', [db.goals, db.targets, db.habits, db.checkIns, db.days, db.settings], async () => {
+  await db.transaction('rw', [db.goals, db.targets, db.habits, db.checkIns, db.days, db.settings, db.prefs], async () => {
     await Promise.all([
+      db.prefs.clear(),
       db.goals.clear(),
       db.targets.clear(),
       db.habits.clear(),

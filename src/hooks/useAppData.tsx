@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS, type CheckIn, type DayKey, type DayNote, type Goal, t
 import { createContext as createScoring, type ScoringContext } from '../lib/scoring'
 import { logicalDay } from '../lib/dates'
 import { mergeNotes } from '../lib/notes'
+import { mergePrefs } from '../lib/prefs'
 
 export interface AppData {
   goal?: Goal
@@ -43,7 +44,7 @@ function useNow(intervalMs = 60_000) {
 
 export function AppDataProvider({ children, fallback }: { children: ReactNode; fallback: ReactNode }) {
   const raw = useLiveQuery(async () => {
-    const [goal, allTargets, allHabits, checkIns, notes, settings] = await Promise.all([
+    const [goal, allTargets, allHabits, checkIns, notes, settings, shared] = await Promise.all([
       // Earliest goal, so the choice is stable if two devices ever created one each before syncing.
       db.goals.toArray().then((gs) => gs.sort((a, b) => a.createdAt - b.createdAt)[0]),
       db.targets.toArray(),
@@ -51,8 +52,10 @@ export function AppDataProvider({ children, fallback }: { children: ReactNode; f
       db.checkIns.toArray(),
       db.days.toArray().then(mergeNotes),
       db.settings.get('settings'),
+      db.prefs.toArray(),
     ])
-    return { goal, allTargets, allHabits, checkIns, notes, settings: { ...DEFAULT_SETTINGS, ...(settings ?? {}) } }
+    // Synced preferences (day cutoff, start date) win over this device's own copy.
+    return { goal, allTargets, allHabits, checkIns, notes, settings: { ...DEFAULT_SETTINGS, ...(settings ?? {}), ...mergePrefs(shared) } }
   })
   const now = useNow()
 

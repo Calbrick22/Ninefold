@@ -1,6 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie'
 import dexieCloud, { type DexieCloudOptions } from 'dexie-cloud-addon'
-import { TARGET_COLORS, type CheckIn, type DayNote, type Goal, type Habit, type Settings, type Target } from './types'
+import { DEFAULT_SETTINGS, TARGET_COLORS, type CheckIn, type DayNote, type Goal, type Habit, type Settings, type SharedPrefs, type Target } from './types'
 import { guessGoalIcon, guessIcon } from '../lib/suggestions'
 import { note } from '../lib/diagnostics'
 
@@ -14,7 +14,10 @@ export class NinefoldDB extends Dexie {
    * per device; `mergeNotes` combines them when read.
    */
   days!: EntityTable<DayNote, 'id'>
+  /** Per-device preferences (theme, reminders). Not synced. */
   settings!: EntityTable<Settings, 'id'>
+  /** Synced preferences: when a day starts and when you started. */
+  prefs!: EntityTable<SharedPrefs, 'id'>
 
   constructor() {
     super('ninefold', { addons: [dexieCloud] })
@@ -73,6 +76,22 @@ export class NinefoldDB extends Dexie {
         await tx.table<DayNote, string>('days').bulkPut(
           old.map(({ owner, realmId, $ts, ...n }) => (void owner, void realmId, void $ts, { ...n, id: uid() })),
         )
+      })
+    // v6: "new day starts at" and the start date affect scores, so they sync between devices
+    // (in a new table, which sync uploads in full). Defaults aren't copied, so a new device
+    // never overrides a choice made on another one.
+    this.version(6)
+      .stores({ prefs: 'id' })
+      .upgrade(async (tx) => {
+        const s = await tx.table<Settings, string>('settings').get('settings')
+        if (!s) return
+        const p: SharedPrefs = { id: uid() }
+        if (s.startedOn) p.startedOn = s.startedOn
+        if (s.dayCutoffHour !== undefined && s.dayCutoffHour !== DEFAULT_SETTINGS.dayCutoffHour) {
+          p.dayCutoffHour = s.dayCutoffHour
+          p.cutoffAt = 1
+        }
+        if (p.startedOn || p.dayCutoffHour !== undefined) await tx.table<SharedPrefs, string>('prefs').put(p)
       })
   }
 }
