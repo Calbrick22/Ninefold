@@ -134,7 +134,8 @@ devices only need to sign in. The address ends up in the public JavaScript, so a
 who finds your site could create an account in your database (they'd only see their own
 data, but would use up your free-tier seats).
 
-What syncs: your goal, targets, habits, check-ins and reflections. What stays per
+What syncs: your goal, targets, habits, check-ins, reflections, when a new day starts and
+your start date. What stays per
 device: theme, reminder time and other settings. **Reset all data** while signed in
 erases the data on every synced device. **Stop syncing** keeps a device's data and
 just disconnects it.
