@@ -2,6 +2,7 @@ import Dexie, { type EntityTable } from 'dexie'
 import dexieCloud, { type DexieCloudOptions } from 'dexie-cloud-addon'
 import { TARGET_COLORS, type CheckIn, type DayNote, type Goal, type Habit, type Settings, type Target } from './types'
 import { guessGoalIcon, guessIcon } from '../lib/suggestions'
+import { note } from '../lib/diagnostics'
 
 export class NinefoldDB extends Dexie {
   goals!: EntityTable<Goal, 'id'>
@@ -77,6 +78,8 @@ export class NinefoldDB extends Dexie {
 }
 
 export const db = new NinefoldDB()
+db.on('blocked', () => note('database upgrade is waiting for another open Ninefold window to close'))
+db.on('ready', () => note('database ready'), true)
 
 // ── Sync (optional) ─────────────────────────────────────────────────────
 // Sync is off unless a Dexie Cloud database address has been entered on this device
@@ -146,6 +149,15 @@ if (url) {
   })
 }
 export const syncEnabled = !!url
+note(`app ${__APP_VERSION__}, sync ${url ? 'on' : 'off'}`)
+if (url) {
+  let last = ''
+  db.cloud.syncState.subscribe((s) => {
+    const line = `sync ${s.status}/${s.phase}${s.error ? `: ${s.error.message}` : ''}${s.license && s.license !== 'ok' ? ` licence ${s.license}` : ''}`
+    if (line !== last) note((last = line))
+  })
+  db.cloud.currentUser.subscribe((u) => note(`user ${u.isLoggedIn ? 'signed in' : 'signed out'}`))
+}
 
 export function uid(): string {
   return crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`

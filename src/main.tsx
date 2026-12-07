@@ -1,3 +1,5 @@
+// First, so it records anything that goes wrong while the rest loads.
+import './lib/diagnostics'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
