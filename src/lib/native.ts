@@ -2,6 +2,7 @@ import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core'
 import { App } from '@capacitor/app'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { addDaysKey } from './dates'
+import { parentRoute, runBackHandlers } from './back'
 import type { DayKey } from '../db/types'
 
 /** True inside the Android/iOS app (Capacitor), false on the web. */
@@ -16,15 +17,18 @@ export function setNativeBarsDark(dark: boolean) {
 /** Android back button: go back in the app, or leave it from the home screen. */
 export function installNativeHandlers() {
   if (!isNative) return
-  void App.addListener('backButton', ({ canGoBack }) => {
+  void App.addListener('backButton', () => {
     // Close an open sheet first, if any (they listen for Escape).
-    const dialog = document.querySelector('[role="dialog"]')
-    if (dialog) {
+    if (document.querySelector('[role="dialog"]')) {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
       return
     }
-    if (canGoBack && location.hash && location.hash !== '#/') history.back()
-    else void App.exitApp()
+    // Then screen state: a zoomed-in target, the 9×9 view, an onboarding step.
+    if (runBackHandlers()) return
+    // Then up a level, and from the chart, put the app in the background like other apps.
+    const parent = parentRoute(location.hash)
+    if (parent) location.replace(`#${parent}`)
+    else void App.minimizeApp()
   })
 }
 

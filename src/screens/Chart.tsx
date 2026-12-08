@@ -18,6 +18,7 @@ import { ProgressRing } from '../components/ProgressRing'
 import { EditSheets, type EditState } from '../components/EditSheets'
 import { PinchZoom } from '../components/PinchZoom'
 import { BrandMark, FreqBadge, PageHeader } from '../components/ui'
+import { useBackHandler } from '../lib/back'
 import { CheckIcon, ChevronLeft, CollapseIcon, ExpandIcon, FlameIcon, PencilIcon, PlusIcon } from '../components/Icons'
 import { haptic } from '../lib/haptics'
 
@@ -63,6 +64,14 @@ export function ChartScreen() {
     setFocusId(null)
     setMoving(null)
   }
+
+  // Android back: leave "move" mode, then the zoomed-in target, then the 9×9 view.
+  useBackHandler(() => {
+    if (moving) return setMoving(null), true
+    if (focusId) return closeFocus(), true
+    if (mode === 'full') return setMode('overview'), true
+    return false
+  })
 
   return (
     <div className="mx-auto w-full max-w-xl">

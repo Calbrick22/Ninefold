@@ -10,6 +10,7 @@ import { NfIcon } from '../lib/icons'
 import { MAX_TARGETS } from '../db/types'
 import { isIOS, isStandalone } from '../lib/platform'
 import { startAccount, useSync } from '../components/Sync'
+import { useBackHandler } from '../lib/back'
 import { CloudIcon } from '../components/Icons'
 
 const slide = {
@@ -35,6 +36,8 @@ export function Onboarding() {
     setDir(n > step ? 1 : -1)
     setStep(n)
   }
+  // Android back steps back through set-up.
+  useBackHandler(() => (step > 0 ? (go(step - 1), true) : false))
 
   const save = async () => {
     if (title.trim()) await saveGoal({ title: title.trim(), description: why.trim() || undefined, targetDate: goal?.targetDate })
