@@ -18,6 +18,7 @@ import {
 import type { ThemeMode } from '../db/types'
 import { isIOS, isStandalone, notificationsSupported } from '../lib/platform'
 import { buildReminderIcs } from '../lib/calendar'
+import { TroubleshootSheet } from '../components/Diagnostics'
 import { SyncSetupSheet, signIn, syncStatusText, turnOffSync, useSync } from '../components/Sync'
 import { db } from '../db/db'
 
@@ -68,6 +69,7 @@ export function SettingsScreen() {
   const { settings, allTargets, allHabits } = useAppData()
   const sync = useSync()
   const [syncSetup, setSyncSetup] = useState(false)
+  const [troubleshoot, setTroubleshoot] = useState(false)
   const { confirm, toast } = useFeedback()
   const fileRef = useRef<HTMLInputElement>(null)
   const [permission, setPermission] = useState(() => (notificationsSupported() ? Notification.permission : 'denied'))
@@ -236,6 +238,7 @@ export function SettingsScreen() {
           )}
         </Section>
         <SyncSetupSheet open={syncSetup} onClose={() => setSyncSetup(false)} />
+        <TroubleshootSheet open={troubleshoot} onClose={() => setTroubleshoot(false)} />
 
         <Section title="Your data">
           <Row
@@ -248,9 +251,15 @@ export function SettingsScreen() {
                   : 'Never exported. Your data lives only on this device.'
             }
           />
+          {iosBrowser && (
+            <p className="rounded-xl bg-accent-soft px-3 py-2 text-[13px] text-accent">
+              You're using Ninefold in Safari. If you also add it to your Home Screen, the app icon keeps its own separate data: use one or
+              the other. Private Browsing tabs lose everything when closed.
+            </p>
+          )}
           {exportAge > 30 * 864e5 && allHabits.length > 0 && (
             <p className="rounded-xl bg-accent-soft px-3 py-2 text-[13px] text-accent">
-              It has been a while. A quick export keeps your history safe if you lose or reset this phone.
+              It has been a while. A quick export keeps your history safe if you lose or reset this device.
             </p>
           )}
           <div className="flex gap-3 pt-3.5">
@@ -329,6 +338,11 @@ export function SettingsScreen() {
 
         <Section title="About">
           <Row title="Ninefold" hint={`Version ${__APP_VERSION__}. A Mandala Chart habit tracker based on the Harada Method. No tracking. ${sync.signedIn ? 'Your data stays on your devices and your sync database.' : 'Everything stays on this device unless you turn on sync.'}`} />
+          <Row title="Troubleshooting" hint="Check this device can save your data, and get details to send if something's wrong.">
+            <Button variant="subtle" className="!min-h-10 !px-4 text-sm" onClick={() => setTroubleshoot(true)}>
+              Check
+            </Button>
+          </Row>
           <Row title="Show the introduction again">
             <Button variant="subtle" className="!min-h-10 !px-4 text-sm" onClick={() => updateSettings({ onboarded: false })}>
               Show

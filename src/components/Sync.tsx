@@ -6,7 +6,7 @@ import { db, normaliseSyncUrl, savedSyncUrl, setSyncUrl, syncEnabled, syncUrl } 
 import { getSettings, updateSettings } from '../db/actions'
 import { Sheet } from './Sheet'
 import { Button } from './ui'
-import { recentLog } from '../lib/diagnostics'
+import { DiagnosticDetails, runDiagnostics, type DiagnosticReport } from './Diagnostics'
 
 /** Set before the reload that turns sync on, so sign-in starts straight after. */
 const LOGIN_AFTER_RELOAD = 'ninefold-sync-login'
@@ -222,36 +222,19 @@ export function FirstSyncNotice() {
   )
 }
 
-/** Technical details to send when something's stuck: version, browser, recent errors. */
+/** Technical details to send when something's stuck: version, browser, storage checks, recent errors. */
 function Diagnostics() {
   const [open, setOpen] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const log = recentLog()
-  const text = [`Ninefold ${__APP_VERSION__}`, navigator.userAgent, `online: ${navigator.onLine}`, `locks: ${'locks' in navigator}`, ...log].join('\n')
+  const [report, setReport] = useState<DiagnosticReport | null>(null)
+  useEffect(() => {
+    if (open && !report) void runDiagnostics().then(setReport)
+  }, [open, report])
   return (
     <div className="mt-3 text-left">
       <button className="min-h-10 w-full text-center text-xs font-medium text-muted underline" onClick={() => setOpen((o) => !o)}>
         {open ? 'Hide details' : 'Show details'}
       </button>
-      {open && (
-        <>
-          <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-xl bg-[var(--hairline)] p-3 text-[11px] leading-snug">{text}</pre>
-          <Button
-            variant="subtle"
-            className="mt-2 w-full !min-h-10 text-sm"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(text)
-                setCopied(true)
-              } catch {
-                setCopied(false)
-              }
-            }}
-          >
-            {copied ? 'Copied' : 'Copy details'}
-          </Button>
-        </>
-      )}
+      {open && (report ? <><p className="mt-2 text-[13px] text-muted">{report.verdict}</p><DiagnosticDetails text={report.text} /></> : <p className="mt-2 text-center text-xs text-muted">Checking…</p>)}
     </div>
   )
 }

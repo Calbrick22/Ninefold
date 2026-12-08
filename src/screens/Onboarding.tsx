@@ -8,6 +8,7 @@ import { CloseIcon, PlusIcon, SparkIcon } from '../components/Icons'
 import { suggestTargets } from '../lib/suggestions'
 import { NfIcon } from '../lib/icons'
 import { MAX_TARGETS } from '../db/types'
+import { isIOS, isStandalone } from '../lib/platform'
 import { db } from '../db/db'
 import { SyncSetupSheet, markJoining, signIn, useSync } from '../components/Sync'
 
@@ -185,6 +186,12 @@ export function Onboarding() {
           </Button>
         )}
       </div>
+      {step === 0 && isIOS() && !isStandalone() && (
+        <p className="mt-4 rounded-2xl bg-accent-soft px-4 py-3 text-[13px] leading-relaxed text-accent">
+          On iPhone, add Ninefold to your Home Screen first (Share → Add to Home Screen) and set it up from there. The Home Screen app
+          keeps its own data, separate from Safari.
+        </p>
+      )}
       {step === 0 && (
         <button onClick={joinFromAnotherDevice} className="mt-3 min-h-11 text-sm font-medium text-muted">
           {sync.enabled && !sync.signedIn ? 'Sign in to sync your chart from another device' : 'Already using Ninefold on another device? Sync it here'}
