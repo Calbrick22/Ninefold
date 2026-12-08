@@ -8,3 +8,8 @@ dev-dist
 # Dexie Cloud CLI credentials
 dexie-cloud.json
 dexie-cloud.key
+
+# Android upload key (never commit)
+release-keys/
+*.keystore
+*.jks

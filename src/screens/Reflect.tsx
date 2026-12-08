@@ -7,7 +7,6 @@ import { useAppData } from '../hooks/useAppData'
 import { saveNote } from '../db/actions'
 import { dailyScore } from '../lib/scoring'
 import { diffDays, fromKey } from '../lib/dates'
-import { scoreColor } from '../lib/color'
 import { haptic } from '../lib/haptics'
 import { Button } from '../components/ui'
 import { Celebration } from '../components/Celebration'
@@ -93,7 +92,7 @@ export function ReflectScreen() {
         <h1 className="mt-1 text-[28px] font-bold leading-tight tracking-tight">How did today go?</h1>
         {total > 0 && (
           <p className="mt-2 flex items-center gap-2 text-sm text-muted">
-            <span className="tabular rounded-full px-2.5 py-0.5 text-[13px] font-semibold text-[#10121f]" style={{ background: scoreColor(done / total) }}>
+            <span className="tabular rounded-full bg-accent-soft px-2.5 py-0.5 text-[13px] font-semibold text-accent">
               {done}/{total}
             </span>
             habits done {daysBack === 0 ? 'tonight' : 'that day'}
