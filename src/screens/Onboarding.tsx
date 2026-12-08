@@ -98,7 +98,7 @@ export function Onboarding() {
           )}
           {step === 1 && (
             <motion.div key="goal" custom={dir} variants={slide} initial="initial" animate="animate" exit="exit" transition={{ type: 'spring', stiffness: 300, damping: 30 }}>
-              <p className="text-[13px] font-semibold uppercase tracking-[0.14em] text-accent">The centre</p>
+              <p className="text-[15px] font-semibold text-accent">The centre</p>
               <h1 className="mt-2 text-[30px] font-bold leading-tight tracking-tight">What's your big goal?</h1>
               <p className="mt-2 text-muted">Make it ambitious and specific. You can change it any time.</p>
               <input className="field mt-6 !text-lg" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Run a sub-3:30 marathon" autoFocus />
@@ -107,7 +107,7 @@ export function Onboarding() {
           )}
           {step === 2 && (
             <motion.div key="targets" custom={dir} variants={slide} initial="initial" animate="animate" exit="exit" transition={{ type: 'spring', stiffness: 300, damping: 30 }}>
-              <p className="text-[13px] font-semibold uppercase tracking-[0.14em] text-accent">The ring</p>
+              <p className="text-[15px] font-semibold text-accent">The ring</p>
               <h1 className="mt-2 text-[30px] font-bold leading-tight tracking-tight">What would make it happen?</h1>
               <p className="mt-2 text-muted">Add up to eight supporting targets, like Fitness, Sleep, Nutrition or Mindset. You'll add habits to each on the chart.</p>
               {targets.length > 0 ? (
@@ -178,7 +178,7 @@ export function Onboarding() {
               <div className="mx-auto grid h-20 w-20 place-items-center rounded-[28px] bg-accent-soft text-accent">
                 <CloudIcon size={38} />
               </div>
-              <p className="mt-8 text-[13px] font-semibold uppercase tracking-[0.14em] text-accent">Keep it safe</p>
+              <p className="mt-8 text-[15px] font-semibold text-accent">Keep it safe</p>
               <h1 className="mt-2 text-[30px] font-bold leading-tight tracking-tight">Save your chart to a free account</h1>
               <p className="mt-3 text-[16px] leading-relaxed text-muted">
                 Your chart is backed up and stays in step on your phone, tablet and computer. There's no password: we email you a code
@@ -246,7 +246,7 @@ function GridMotif() {
       {Array.from({ length: 9 }, (_, i) => (
         <motion.div
           key={i}
-          className={`aspect-square rounded-xl ${i === 4 ? 'bg-gradient-to-br from-[#5eead4] to-[#8b5cf6] shadow-[0_0_40px_rgba(94,234,212,0.5)]' : 'glass'}`}
+          className={`aspect-square rounded-xl ${i === 4 ? 'bg-gradient-to-br from-[#5eead4] to-[#8b5cf6] shadow-[0_0_28px_rgba(94,234,212,0.28)]' : 'glass'}`}
           initial={{ opacity: 0, scale: 0.4 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ type: 'spring', stiffness: 260, damping: 18, delay: i === 4 ? 0 : 0.15 + ((i * 3) % 8) * 0.05 }}

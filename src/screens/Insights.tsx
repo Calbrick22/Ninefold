@@ -87,7 +87,7 @@ function StreakTiles() {
   const current = currentStreak(days, today)
   const best = Math.max(bestStreak(days), current)
   const tiles = [
-    { label: 'Check-in streak', value: current, unit: current === 1 ? 'night' : 'nights', icon: true },
+    { label: 'Streak', value: current, unit: current === 1 ? 'night' : 'nights', icon: true },
     { label: 'Best streak', value: best, unit: best === 1 ? 'night' : 'nights' },
     { label: 'Nights logged', value: days.size, unit: 'total' },
   ]
@@ -314,7 +314,7 @@ function DaySheet({ day, onClose }: { day: DayKey | null; onClose: () => void })
       )}
       {periodic.length > 0 && (
         <div className="mb-4">
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted">Weekly & monthly ticks</h3>
+          <h3 className="mb-2 text-[13px] font-semibold text-muted">Weekly & monthly ticks</h3>
           <ul className="flex flex-wrap gap-2">
             {periodic.map((h) => (
               <li key={h.id} className="tile flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm">
@@ -325,7 +325,7 @@ function DaySheet({ day, onClose }: { day: DayKey | null; onClose: () => void })
           </ul>
         </div>
       )}
-      <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted">Reflection</h3>
+      <h3 className="mb-2 text-[13px] font-semibold text-muted">Reflection</h3>
       {note?.wentWell || note?.improve || note?.grateful?.some(Boolean) || note?.reflection ? (
         <dl className="flex flex-col gap-3 text-[15px] leading-relaxed">
           {note.wentWell && (

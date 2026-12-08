@@ -17,7 +17,7 @@ import type { Habit, Target } from '../db/types'
 import { ProgressRing } from '../components/ProgressRing'
 import { EditSheets, type EditState } from '../components/EditSheets'
 import { PinchZoom } from '../components/PinchZoom'
-import { FreqBadge, PageHeader } from '../components/ui'
+import { BrandMark, FreqBadge, PageHeader } from '../components/ui'
 import { CheckIcon, ChevronLeft, CollapseIcon, ExpandIcon, FlameIcon, PencilIcon, PlusIcon } from '../components/Icons'
 import { haptic } from '../lib/haptics'
 
@@ -68,7 +68,16 @@ export function ChartScreen() {
     <div className="mx-auto w-full max-w-xl">
       <PageHeader
         subtitle={format(fromKey(today), 'EEEE d MMMM')}
-        title={focus ? focus.title : 'Ninefold'}
+        title={
+          focus ? (
+            focus.title
+          ) : (
+            <span className="flex items-center gap-2.5">
+              <BrandMark size={22} />
+              Ninefold
+            </span>
+          )
+        }
         right={
           <button
             onClick={() => {
@@ -110,7 +119,7 @@ export function ChartScreen() {
                 >
                   <NfIcon name={goal.icon} size={18} className="shrink-0 text-accent" />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[10.5px] font-semibold uppercase tracking-[0.14em] text-muted">Goal</span>
+                    <span className="block text-[12px] font-medium text-muted">Goal</span>
                     <span className="line-clamp-2 text-[14.5px] font-semibold leading-snug">{goal.title}</span>
                   </span>
                   <PencilIcon size={15} className="shrink-0 text-faint" />
@@ -227,7 +236,7 @@ function CheckInButton({ done, doneCount, total }: { done: boolean; doneCount: n
       <motion.div
         whileTap={{ scale: 0.97 }}
         className={`relative flex min-h-[68px] items-center justify-between rounded-[24px] px-6 ${
-          done ? 'glass text-fg' : 'bg-accent text-on-accent shadow-[0_12px_40px_-12px_var(--accent)]'
+          done ? 'glass text-fg' : 'bg-accent text-on-accent'
         }`}
       >
         <span className="flex items-center gap-3">
@@ -352,7 +361,7 @@ function GoalCell({ title, icon, rate, onClick }: { title?: string; icon?: strin
           <>
             <NfIcon name={icon} size={30} className="text-accent" />
             <span className="tabular mt-1.5 text-[17px] font-bold leading-none">{pct(rate)}</span>
-            <span className="mt-0.5 text-[9.5px] font-medium uppercase tracking-[0.1em] text-muted">7-day health</span>
+            <span className="mt-0.5 text-[10.5px] font-medium text-muted">7-day health</span>
           </>
         ) : (
           <>
@@ -718,6 +727,13 @@ function FullGrid({
   )
 }
 
+/** The 9×9 cells fit about six letters a line: shrink labels with longer words rather than split them. */
+function fitLongWords(children: ReactNode): React.CSSProperties | undefined {
+  const text = (Array.isArray(children) ? children : [children]).filter((c) => typeof c === 'string').join(' ')
+  const longest = Math.max(0, ...text.split(/\s+/).map((w) => w.length))
+  return longest > 6 ? { fontSize: `${Math.max(0.66, 6 / longest).toFixed(2)}em` } : undefined
+}
+
 function MiniCell({
   children,
   onClick,
@@ -739,7 +755,9 @@ function MiniCell({
         empty ? 'border border-dashed border-hairline text-faint' : strong ? 'font-semibold' : 'tile'
       }`}
     >
-      <span className="line-clamp-4 hyphens-auto break-words">{children}</span>
+      <span className="line-clamp-4 hyphens-auto break-words" style={fitLongWords(children)}>
+        {children}
+      </span>
     </button>
   )
 }

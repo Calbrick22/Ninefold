@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 type Variant = 'primary' | 'ghost' | 'danger' | 'subtle'
 
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-accent text-on-accent font-semibold shadow-[0_8px_24px_-10px_var(--accent)]',
+  primary: 'bg-accent text-on-accent font-semibold',
   ghost: 'glass text-fg',
   subtle: 'bg-cell text-fg border border-hairline',
   danger: 'bg-[oklch(0.62_0.2_25)] text-white font-semibold',
@@ -80,7 +80,7 @@ export function PageHeader({ title, subtitle, right }: { title: ReactNode; subti
   return (
     <header className="flex items-end justify-between gap-3 pb-4 pt-2">
       <div className="min-w-0">
-        {subtitle && <p className="text-[13px] font-medium uppercase tracking-[0.14em] text-muted">{subtitle}</p>}
+        {subtitle && <p className="text-[14px] font-medium text-muted">{subtitle}</p>}
         <h1 className="truncate text-[28px] font-bold tracking-tight">{title}</h1>
       </div>
       {right}
@@ -96,6 +96,18 @@ export function FreqBadge({ frequency }: { frequency: 'daily' | 'weekly' | 'mont
       className="inline-flex h-4 min-w-4 items-center justify-center rounded-[5px] bg-accent-soft px-1 text-[9px] font-bold text-accent"
     >
       {letter}
+    </span>
+  )
+}
+
+/** The Ninefold mark: a 3×3 grid with the centre lit. */
+export function BrandMark({ size = 22, className = '' }: { size?: number; className?: string }) {
+  const gap = Math.max(1.5, size / 14)
+  return (
+    <span aria-hidden="true" className={`inline-grid shrink-0 grid-cols-3 ${className}`} style={{ width: size, height: size, gap }}>
+      {Array.from({ length: 9 }, (_, i) => (
+        <span key={i} className={i === 4 ? 'bg-accent' : 'bg-[var(--faint)] opacity-60'} style={{ borderRadius: size / 10 }} />
+      ))}
     </span>
   )
 }

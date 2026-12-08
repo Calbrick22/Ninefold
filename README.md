@@ -99,7 +99,7 @@ worker.
   `NINEFOLD_KEYSTORE_PASSWORD`, `NINEFOLD_KEY_ALIAS` and `NINEFOLD_KEY_PASSWORD` (an upload
   key) and the workflow also produces a signed `.aab` for the Play Console.
 - The app id is `app.ninefold.mandala`. It can change until the first Play upload, never after.
-- The version comes from `package.json` (1.7.0 → version code 10700). Bump it before each
+- The version comes from `package.json` (1.8.0 → version code 10800). Bump it before each
   Play release.
 - After changing the icon design, `npm run icons` regenerates the web and Android icons.
 

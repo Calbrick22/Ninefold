@@ -5,7 +5,6 @@ import { format } from 'date-fns'
 import { useAppData } from '../hooks/useAppData'
 import { countOn, doneOn, habitStreak, isActiveOn, periodProgress, targetOf } from '../lib/scoring'
 import { addDaysKey, diffDays, fromKey } from '../lib/dates'
-import { scoreColor } from '../lib/color'
 import { haptic } from '../lib/haptics'
 import { addCount, saveNote, setCount } from '../db/actions'
 import type { DayKey, Habit, Target } from '../db/types'
@@ -106,16 +105,16 @@ export function CheckInScreen() {
           {total > 0 && (
             <div className="mt-3">
               <div className="flex items-baseline justify-between">
-                <motion.span className="tabular text-2xl font-bold" animate={{ color: scoreColor(ratio, 1, 0.72) }}>
+                <motion.span className="tabular text-2xl font-bold text-accent">
                   {doneCount} / {total}
                 </motion.span>
                 <span className="text-sm text-muted">done {daysBack === 0 ? 'tonight' : 'that day'}</span>
               </div>
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--hairline)]">
                 <motion.div
-                  className="h-full rounded-full"
+                  className="h-full rounded-full bg-accent"
                   initial={false}
-                  animate={{ width: `${ratio * 100}%`, backgroundColor: scoreColor(ratio) }}
+                  animate={{ width: `${ratio * 100}%` }}
                   transition={{ type: 'spring', stiffness: 200, damping: 28 }}
                 />
               </div>
@@ -156,7 +155,7 @@ export function CheckInScreen() {
 function Group({ target, habits, date, today, index }: { target: Target; habits: Habit[]; date: DayKey; today: DayKey; index: number }) {
   return (
     <motion.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.05, type: 'spring', stiffness: 300, damping: 30 }}>
-      <h2 className="mb-2 flex items-center gap-2 px-1 text-[13px] font-semibold uppercase tracking-[0.12em] text-muted" style={{ color: target.color }}>
+      <h2 className="mb-2 flex items-center gap-2 px-1 text-[15px] font-semibold text-muted" style={{ color: target.color }}>
         <NfIcon name={target.icon} size={15} fallback="star" className="shrink-0" />
         {target.title}
       </h2>
@@ -292,7 +291,7 @@ function MetSection({ groups, date }: { groups: { target: Target; met: Habit[] }
   const items = groups.flatMap((g) => g.met.map((h) => ({ h, t: g.target })))
   return (
     <section>
-      <h2 className="mb-2 px-1 text-[13px] font-semibold uppercase tracking-[0.12em] text-muted">Already met this period</h2>
+      <h2 className="mb-2 px-1 text-[15px] font-semibold text-muted">Already met this period</h2>
       <div className="glass overflow-hidden rounded-[22px] opacity-80">
         {items.map(({ h, t }, i) => {
           const p = periodProgress(scoring, h, date)

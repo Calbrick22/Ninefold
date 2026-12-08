@@ -89,7 +89,7 @@ export function ReflectScreen() {
       </div>
 
       <motion.header {...stagger(0)} className="pb-5">
-        <p className="text-[13px] font-medium uppercase tracking-[0.14em] text-muted">{label} · Reflect</p>
+        <p className="text-[14px] font-medium text-muted">{label} · Reflect</p>
         <h1 className="mt-1 text-[28px] font-bold leading-tight tracking-tight">How did today go?</h1>
         {total > 0 && (
           <p className="mt-2 flex items-center gap-2 text-sm text-muted">

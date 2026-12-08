@@ -216,15 +216,16 @@ select {
 @keyframes pulse-ring {
   0% {
     box-shadow: 0 0 0 0 var(--accent);
-    opacity: 0.6;
+    opacity: 0.35;
   }
   100% {
-    box-shadow: 0 0 0 14px var(--accent);
+    box-shadow: 0 0 0 10px var(--accent);
     opacity: 0;
   }
 }
 .pulse-ring {
-  animation: pulse-ring 2.2s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+  /* A few gentle pulses to draw the eye, then still. */
+  animation: pulse-ring 2.4s cubic-bezier(0.2, 0.6, 0.3, 1) 0.8s 3 both;
 }
 
 @keyframes wiggle {

@@ -1,13 +1,14 @@
 name: Android app
 
-# Builds the Android app (Capacitor) on every push to main, or by hand from the Actions tab.
+# Builds the Android app (Capacitor) on every push to main or to a claude/* work branch (so
+# changes can be tried on a phone before the web app is updated), or by hand from Actions.
 # - Always: a debug APK you can install directly on a phone (artifact "ninefold-debug-apk").
 # - When the signing secrets are set: a signed release bundle (.aab) for Google Play
 #   (artifact "ninefold-play-bundle").
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']
   workflow_dispatch:
 
 permissions:

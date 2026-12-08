@@ -59,7 +59,7 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
-      <h2 className="mb-2 px-1 text-[13px] font-semibold uppercase tracking-[0.12em] text-muted">{title}</h2>
+      <h2 className="mb-2 px-1 text-[14px] font-semibold text-muted">{title}</h2>
       <Card className="divide-y divide-[var(--hairline)] !py-4">{children}</Card>
     </section>
   )
