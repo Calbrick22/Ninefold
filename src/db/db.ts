@@ -100,51 +100,32 @@ export const db = new NinefoldDB()
 db.on('blocked', () => note('database upgrade is waiting for another open Ninefold window to close'))
 db.on('ready', () => note('database ready'), true)
 
-// ── Sync (optional) ─────────────────────────────────────────────────────
-// Sync is off unless a Dexie Cloud database address has been entered on this device
-// (Settings → Sync) or built in via VITE_SYNC_URL. Without it everything stays local.
+// ── Accounts and sync (optional) ────────────────────────────────────────
+// A Ninefold account is a Dexie Cloud user. Until someone creates an account or signs in,
+// the sync add-on isn't configured at all and everything stays on the device.
+
+/** The Ninefold account service. A build can point elsewhere with VITE_SYNC_URL. */
+export const CLOUD_URL: string = import.meta.env.VITE_SYNC_URL || 'https://zn51r1n4f.dexie.cloud'
 
 const SYNC_URL_KEY = 'ninefold-sync-url'
 const SYNC_OFF_KEY = 'ninefold-sync-off'
 
-/** The address last used on this device, even if sync is now off (to prefill set-up). */
-export function savedSyncUrl(): string | undefined {
-  try {
-    return localStorage.getItem(SYNC_URL_KEY) || import.meta.env.VITE_SYNC_URL || undefined
-  } catch {
-    return undefined
-  }
-}
-
+/** The account service this device uses, or undefined when it has never signed in (or signed out). */
 export function syncUrl(): string | undefined {
   try {
     if (localStorage.getItem(SYNC_OFF_KEY)) return undefined
-    return localStorage.getItem(SYNC_URL_KEY) || import.meta.env.VITE_SYNC_URL || undefined
+    return localStorage.getItem(SYNC_URL_KEY) || undefined
   } catch {
     return undefined
   }
 }
 
-/** Builds the address of a Dexie Cloud database from what the user typed (URL or bare id). */
-export function normaliseSyncUrl(input: string): string | undefined {
-  const v = input.trim().replace(/\/+$/, '')
-  if (/^[a-z0-9]{6,}$/i.test(v)) return `https://${v.toLowerCase()}.dexie.cloud`
-  try {
-    const u = new URL(v.includes('://') ? v : `https://${v}`)
-    if (u.protocol !== 'https:' && u.hostname !== 'localhost') return undefined
-    return u.origin
-  } catch {
-    return undefined
-  }
-}
-
-/** Saves (or clears) this device's sync address. Takes effect after a reload. */
+/** Turns accounts on (the address) or off (undefined) for this device. Takes effect after a reload. */
 export function setSyncUrl(url: string | undefined) {
   if (url) {
     localStorage.setItem(SYNC_URL_KEY, url)
     localStorage.removeItem(SYNC_OFF_KEY)
   } else {
-    // Keep the address so turning sync back on is one tap; also opts out of a built-in one.
     localStorage.setItem(SYNC_OFF_KEY, '1')
   }
 }

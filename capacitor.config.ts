@@ -5,6 +5,13 @@ const config: CapacitorConfig = {
   appId: 'app.ninefold.mandala',
   appName: 'Ninefold',
   webDir: 'dist',
+  server: {
+    // The app's own web address inside Android. Sign-in is only accepted from approved
+    // addresses, and this one (an unregistrable name) can't be used by any real website.
+    // Changing it later would leave existing installs' data under the old address.
+    hostname: 'app.ninefold.mandala',
+    androidScheme: 'https',
+  },
   android: {
     // Matches the app's dark background while the web view loads.
     backgroundColor: '#070816',

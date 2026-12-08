@@ -2,16 +2,20 @@ import { useEffect, useMemo, useState } from 'react'
 import { useObservable } from 'dexie-react-hooks'
 import { formatDistanceToNow } from 'date-fns'
 import type { DXCAlert, DXCInputField, DXCUserInteraction, SyncState, UserLogin } from 'dexie-cloud-addon'
-import { db, normaliseSyncUrl, savedSyncUrl, setSyncUrl, syncEnabled, syncUrl } from '../db/db'
-import { getSettings, updateSettings } from '../db/actions'
+import { CLOUD_URL, db, setSyncUrl, syncEnabled, syncUrl } from '../db/db'
+import { getSettings, resetAll, updateSettings } from '../db/actions'
 import { Sheet } from './Sheet'
 import { Button } from './ui'
 import { DiagnosticDetails, runDiagnostics, type DiagnosticReport } from './Diagnostics'
 
-/** Set before the reload that turns sync on, so sign-in starts straight after. */
+/** Set before the reload that turns accounts on, so sign-in starts straight after ('create' | 'signin'). */
 const LOGIN_AFTER_RELOAD = 'ninefold-sync-login'
-/** Set when sync was started from onboarding: once data arrives, skip the rest of onboarding. */
+/** Which sign-in copy to show: creating an account or signing back in. */
+const AUTH_MODE = 'ninefold-auth-mode'
+/** Set when signing in on a fresh device: once the chart arrives, skip the rest of onboarding. */
 const JOINING = 'ninefold-sync-joining'
+
+export type AuthMode = 'create' | 'signin'
 
 export interface SyncInfo {
   enabled: boolean
@@ -41,7 +45,7 @@ export function markJoining() {
   sessionStorage.setItem(JOINING, '1')
 }
 
-export async function signIn() {
+async function signIn() {
   try {
     await db.cloud.login()
   } catch {
@@ -49,23 +53,48 @@ export async function signIn() {
   }
 }
 
-/** Saves the sync address and reloads so the database starts with sync attached. */
-export function turnOnSync(url: string, opts: { fromOnboarding?: boolean } = {}) {
-  setSyncUrl(url)
-  sessionStorage.setItem(LOGIN_AFTER_RELOAD, '1')
-  if (opts.fromOnboarding) sessionStorage.setItem(JOINING, '1')
+/**
+ * Create an account or sign in. The account service is attached when the database opens,
+ * so the first time on a device this saves the choice and reloads, then asks for the email.
+ */
+export function startAccount(mode: AuthMode, opts: { joining?: boolean } = {}) {
+  sessionStorage.setItem(AUTH_MODE, mode)
+  if (opts.joining) sessionStorage.setItem(JOINING, '1')
+  if (syncEnabled && syncUrl()) return void signIn()
+  setSyncUrl(CLOUD_URL)
+  sessionStorage.setItem(LOGIN_AFTER_RELOAD, mode)
   location.reload()
 }
 
-/** Stops syncing on this device. The data already here stays. */
+/** Stops syncing on this device but keeps its data (used when the first sync is stuck). */
 export function turnOffSync() {
   setSyncUrl(undefined)
   location.reload()
 }
 
+/**
+ * Signs out: this device's copy of the chart is removed (it's safe in the account) and
+ * Ninefold starts fresh here. If changes haven't synced yet, Dexie asks first (in our sheet).
+ */
+export async function signOut(): Promise<boolean> {
+  try {
+    await Promise.race([
+      db.cloud.logout(),
+      // Logging out finishes with a sync; don't hang on it when offline. The data is already cleared.
+      new Promise((r) => setTimeout(r, 8000)),
+    ])
+  } catch {
+    return false // Cancelled at the "unsynced changes" warning.
+  }
+  setSyncUrl(undefined)
+  sessionStorage.clear()
+  location.hash = '#/'
+  location.reload()
+  return true
+}
+
 export function syncStatusText(s: SyncInfo): string {
-  if (!s.enabled) return 'Off. Your data lives only on this device.'
-  if (!s.signedIn) return 'Not signed in on this device yet.'
+  if (!s.enabled || !s.signedIn) return 'Not signed in. Your chart lives only on this device.'
   const st = s.state
   if (st?.license === 'expired' || st?.license === 'deactivated') return 'The sync service licence has expired.'
   if (st?.phase === 'error') return `Sync problem: ${st.error?.message ?? 'unknown error'}. It will retry.`
@@ -73,6 +102,25 @@ export function syncStatusText(s: SyncInfo): string {
   if (st?.phase === 'pushing' || st?.phase === 'pulling' || st?.phase === 'initial' || st?.status === 'connecting') return 'Syncing…'
   if (s.lastSynced) return `Up to date · synced ${formatDistanceToNow(s.lastSynced, { addSuffix: true })}`
   return 'Up to date'
+}
+
+/**
+ * Deletes the account's chart and history from the server and every device, then signs out.
+ * Needs a connection, so the deletion actually reaches the account before signing out.
+ */
+export async function deleteAccount(): Promise<'done' | 'offline' | 'pending'> {
+  if (!navigator.onLine) return 'offline'
+  await resetAll()
+  try {
+    await Promise.race([
+      db.cloud.sync({ purpose: 'push', wait: true }),
+      new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 15000)),
+    ])
+  } catch {
+    return 'pending'
+  }
+  await signOut()
+  return 'done'
 }
 
 // ── Global pieces: the sign-in sheet and post-sync housekeeping ─────────
@@ -84,6 +132,7 @@ export function SyncAgent() {
   useEffect(() => {
     if (!syncEnabled) return
     if (sessionStorage.getItem(LOGIN_AFTER_RELOAD)) {
+      sessionStorage.setItem(AUTH_MODE, sessionStorage.getItem(LOGIN_AFTER_RELOAD)!)
       sessionStorage.removeItem(LOGIN_AFTER_RELOAD)
       if (!db.cloud.currentUser.value?.isLoggedIn) void signIn()
     }
@@ -107,13 +156,29 @@ function fillParams(a: DXCAlert): string {
   return a.message.replace(/\{(\w+)\}/g, (_, k: string) => a.messageParams?.[k] ?? '')
 }
 
-const COPY: Record<string, { title: string; hint: string; submit: string }> = {
-  email: {
-    title: 'Sign in to sync',
-    hint: 'Use the same email on each device. We’ll send you a one-time code; there’s no password.',
-    submit: 'Send code',
+const COPY: Record<AuthMode, Record<string, { title: string; hint: string; submit: string }>> = {
+  create: {
+    email: {
+      title: 'Create your account',
+      hint: 'Your chart is backed up and stays in step on your phone, tablet and computer. No password: we email you a code each time you sign in.',
+      submit: 'Continue',
+    },
+    otp: { title: 'Check your email', hint: 'Enter the code we sent to finish creating your account.', submit: 'Create account' },
   },
-  otp: { title: 'Enter your code', hint: 'Check your email for a code from Dexie Cloud.', submit: 'Sign in' },
+  signin: {
+    email: {
+      title: 'Welcome back',
+      hint: 'Sign in with the email you used for your Ninefold account. We’ll send you a one-time code.',
+      submit: 'Send code',
+    },
+    otp: { title: 'Check your email', hint: 'Enter the code we sent to sign in.', submit: 'Sign in' },
+  },
+}
+
+const LOGOUT_COPY = {
+  title: 'Some changes haven’t synced',
+  hint: 'This device has changes that haven’t reached your account yet, usually because it’s offline. Signing out now loses them.',
+  submit: 'Sign out anyway',
 }
 
 function SignInSheet({ interaction }: { interaction?: DXCUserInteraction }) {
@@ -122,11 +187,18 @@ function SignInSheet({ interaction }: { interaction?: DXCUserInteraction }) {
   useEffect(() => setValues({}), [interaction])
 
   if (!interaction) return <Sheet open={false} onClose={() => {}} children={null} />
-  const copy = COPY[interaction.type]
+  const mode = (sessionStorage.getItem(AUTH_MODE) as AuthMode | null) ?? 'signin'
+  const logout = interaction.type === 'logout-confirmation'
+  const copy = logout ? LOGOUT_COPY : COPY[mode][interaction.type]
   const submit = () => interaction.onSubmit(values)
+  const cancel = () => {
+    interaction.onCancel()
+    // Backing out of creating an account or signing in leaves this device as it was: local only.
+    if (!logout && !db.cloud.currentUser.value?.isLoggedIn) setSyncUrl(undefined)
+  }
 
   return (
-    <Sheet open onClose={() => interaction.onCancel()} title={copy?.title ?? interaction.title}>
+    <Sheet open onClose={cancel} title={copy?.title ?? interaction.title}>
       <form
         className="flex flex-col gap-4"
         onSubmit={(e) => {
@@ -136,7 +208,7 @@ function SignInSheet({ interaction }: { interaction?: DXCUserInteraction }) {
       >
         {copy && <p className="text-[14px] leading-relaxed text-muted">{copy.hint}</p>}
         {interaction.alerts
-          .filter((a) => !(a.type === 'info' && a.messageCode === 'OTP_SENT' && copy))
+          .filter((a) => !(copy && ((a.type === 'info' && a.messageCode === 'OTP_SENT') || a.messageCode === 'LOGOUT_CONFIRMATION')))
           .map((a, i) => (
             <p
               key={i}
@@ -157,7 +229,7 @@ function SignInSheet({ interaction }: { interaction?: DXCUserInteraction }) {
                 inputMode={isOtp ? 'text' : isEmail ? 'email' : undefined}
                 autoComplete={isOtp ? 'one-time-code' : isEmail ? 'email' : 'off'}
                 autoCapitalize={isOtp || isEmail ? 'none' : undefined}
-                placeholder={f.placeholder ?? (isEmail ? 'you@example.com' : '')}
+                placeholder={isEmail ? 'you@example.com' : (f.placeholder ?? '')}
                 value={values[name] ?? ''}
                 onChange={(e) => setValues((v) => ({ ...v, [name]: e.target.value }))}
                 autoFocus={i === 0}
@@ -166,9 +238,11 @@ function SignInSheet({ interaction }: { interaction?: DXCUserInteraction }) {
             </label>
           )
         })}
-        <Button type="submit">{copy?.submit ?? interaction.submitLabel}</Button>
+        <Button type="submit" variant={logout ? 'danger' : 'primary'}>
+          {copy?.submit ?? interaction.submitLabel}
+        </Button>
         {interaction.cancelLabel && (
-          <Button type="button" variant="subtle" onClick={() => interaction.onCancel()}>
+          <Button type="button" variant="subtle" onClick={cancel}>
             {interaction.cancelLabel}
           </Button>
         )}
@@ -216,7 +290,7 @@ export function FirstSyncNotice() {
           </Button>
         )}
       </div>
-      {syncEnabled && <p className="mt-3 text-xs text-faint">You can turn sync back on in Settings.</p>}
+      {syncEnabled && <p className="mt-3 text-xs text-faint">You can reconnect in Settings → Account.</p>}
       <Diagnostics />
     </div>
   )
@@ -236,64 +310,5 @@ function Diagnostics() {
       </button>
       {open && (report ? <><p className="mt-2 text-[13px] text-muted">{report.verdict}</p><DiagnosticDetails text={report.text} /></> : <p className="mt-2 text-center text-xs text-muted">Checking…</p>)}
     </div>
-  )
-}
-
-// ── Setting the sync address ────────────────────────────────────────────
-
-export function SyncSetupSheet({ open, onClose, fromOnboarding }: { open: boolean; onClose: () => void; fromOnboarding?: boolean }) {
-  const [value, setValue] = useState(() => (import.meta.env.VITE_SYNC_URL ? '' : (savedSyncUrl() ?? '')))
-  const [error, setError] = useState('')
-  const url = normaliseSyncUrl(value)
-  const hasBuiltIn = !!import.meta.env.VITE_SYNC_URL
-
-  return (
-    <Sheet open={open} onClose={onClose} title="Sync across devices">
-      <form
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (!url) return setError('That doesn’t look like a sync address, e.g. https://zabc123.dexie.cloud')
-          turnOnSync(url, { fromOnboarding })
-        }}
-      >
-        <p className="text-[14px] leading-relaxed text-muted">
-          Sync keeps this device and your others up to date through your own Dexie Cloud database. Enter its address, then sign in
-          with your email. {fromOnboarding ? 'Your chart will appear here once it has synced.' : 'What’s already on this device is kept and merged in.'}
-        </p>
-        {hasBuiltIn && (
-          <Button
-            type="button"
-            onClick={() => {
-              localStorage.removeItem('ninefold-sync-off')
-              turnOnSync(import.meta.env.VITE_SYNC_URL!, { fromOnboarding })
-            }}
-          >
-            Use the built-in sync address
-          </Button>
-        )}
-        <label>
-          <span className="mb-1.5 block text-[13px] font-medium text-muted">Sync address</span>
-          <input
-            className="field"
-            value={value}
-            onChange={(e) => {
-              setValue(e.target.value)
-              setError('')
-            }}
-            placeholder="https://zabc123.dexie.cloud"
-            inputMode="url"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            autoFocus={!hasBuiltIn}
-          />
-        </label>
-        {error && <p className="text-[13px] text-[oklch(0.72_0.18_25)]">{error}</p>}
-        <Button type="submit" variant={hasBuiltIn ? 'subtle' : undefined} disabled={!value.trim()}>
-          Turn on sync
-        </Button>
-      </form>
-    </Sheet>
   )
 }

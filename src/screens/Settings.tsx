@@ -20,7 +20,8 @@ import type { ThemeMode } from '../db/types'
 import { isIOS, isStandalone, notificationsSupported } from '../lib/platform'
 import { buildReminderIcs } from '../lib/calendar'
 import { TroubleshootSheet } from '../components/Diagnostics'
-import { SyncSetupSheet, signIn, syncStatusText, turnOffSync, useSync } from '../components/Sync'
+import { deleteAccount, signOut, startAccount, syncStatusText, useSync } from '../components/Sync'
+import { CloudIcon } from '../components/Icons'
 import { db } from '../db/db'
 
 function Row({ title, hint, children }: { title: ReactNode; hint?: ReactNode; children?: ReactNode }) {
@@ -31,7 +32,7 @@ function Row({ title, hint, children }: { title: ReactNode; hint?: ReactNode; ch
           <div className="text-[15px] font-medium">{title}</div>
           {hint && <div className="mt-0.5 text-[13px] leading-snug text-muted">{hint}</div>}
         </div>
-        {children}
+        {children && <div className="shrink-0 whitespace-nowrap">{children}</div>}
       </div>
     </div>
   )
@@ -69,7 +70,6 @@ const hourLabel = (h: number) => (h === 0 ? 'Midnight' : `${h}:00am`)
 export function SettingsScreen() {
   const { settings, allTargets, allHabits } = useAppData()
   const sync = useSync()
-  const [syncSetup, setSyncSetup] = useState(false)
   const [troubleshoot, setTroubleshoot] = useState(false)
   const { confirm, toast } = useFeedback()
   const fileRef = useRef<HTMLInputElement>(null)
@@ -180,6 +180,10 @@ export function SettingsScreen() {
     <div className="mx-auto w-full max-w-xl">
       <PageHeader title="Settings" />
       <div className="flex flex-col gap-6">
+        <Section title="Account">
+          <AccountPanel />
+        </Section>
+
         <Section title="Appearance">
           <div className="pb-1">
             <Segmented<ThemeMode>
@@ -235,38 +239,6 @@ export function SettingsScreen() {
           </Row>
         </Section>
 
-        <Section title="Sync across devices">
-          <Row title={sync.signedIn ? `Signed in as ${sync.user?.email ?? sync.user?.userId}` : 'Sync'} hint={syncStatusText(sync)}>
-            {!sync.enabled ? (
-              <Button className="!min-h-10 !px-4 text-sm" onClick={() => setSyncSetup(true)}>
-                Set up
-              </Button>
-            ) : !sync.signedIn ? (
-              <Button className="!min-h-10 !px-4 text-sm" onClick={() => void signIn()}>
-                Sign in
-              </Button>
-            ) : (
-              <Button variant="subtle" className="!min-h-10 !px-4 text-sm" onClick={() => void db.cloud.sync({ purpose: 'pull', wait: false })}>
-                Sync now
-              </Button>
-            )}
-          </Row>
-          {sync.enabled && (
-            <Row title="Stop syncing on this device" hint={`Keeps what's here; other devices aren't affected. Address: ${sync.url}`}>
-              <Button
-                variant="subtle"
-                className="!min-h-10 !px-4 text-sm"
-                onClick={async () => {
-                  if (await confirm({ title: 'Stop syncing here?', message: 'This device keeps its data but stops sending and receiving changes. You can turn sync back on at any time.', confirmLabel: 'Stop syncing' }))
-                    turnOffSync()
-                }}
-              >
-                Stop
-              </Button>
-            </Row>
-          )}
-        </Section>
-        <SyncSetupSheet open={syncSetup} onClose={() => setSyncSetup(false)} />
         <TroubleshootSheet open={troubleshoot} onClose={() => setTroubleshoot(false)} />
 
         <Section title="Your data">
@@ -366,7 +338,16 @@ export function SettingsScreen() {
         </Section>
 
         <Section title="About">
-          <Row title="Ninefold" hint={`Version ${__APP_VERSION__}. A Mandala Chart habit tracker based on the Harada Method. No tracking. ${sync.signedIn ? 'Your data stays on your devices and your sync database.' : 'Everything stays on this device unless you turn on sync.'}`} />
+          <Row title="Ninefold" hint={`Version ${__APP_VERSION__}. A Mandala Chart habit tracker based on the Harada Method. No tracking. ${sync.signedIn ? 'Your data is kept on your devices and in your account, and is never sold or shared.' : 'Without an account, everything stays on this device.'}`} />
+          <Row title="Privacy policy" hint="What's stored, where, and how to delete it.">
+            <Button
+              variant="subtle"
+              className="!min-h-10 !px-4 text-sm"
+              onClick={() => window.open('https://calbrick22.github.io/ninefold/privacy.html', '_blank', 'noopener')}
+            >
+              Read
+            </Button>
+          </Row>
           <Row title="Troubleshooting" hint="Check this device can save your data, and get details to send if something's wrong.">
             <Button variant="subtle" className="!min-h-10 !px-4 text-sm" onClick={() => setTroubleshoot(true)}>
               Check
@@ -387,6 +368,84 @@ export function SettingsScreen() {
           </Row>
         </Section>
       </div>
+    </div>
+  )
+}
+
+function AccountPanel() {
+  const sync = useSync()
+  const { confirm, toast } = useFeedback()
+  const email = sync.user?.email ?? sync.user?.userId ?? ''
+
+  if (!sync.signedIn)
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="flex items-start gap-3.5">
+          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent">
+            <CloudIcon size={24} />
+          </div>
+          <div>
+            <div className="text-[15px] font-semibold">Back up and sync with a free account</div>
+            <div className="mt-0.5 text-[13px] leading-snug text-muted">
+              Keep your chart safe and use it on your phone, tablet and computer. What's on this device comes with you.
+            </div>
+          </div>
+        </div>
+        <div className="flex gap-3">
+          <Button className="flex-1" onClick={() => startAccount('create')}>
+            Create account
+          </Button>
+          <Button variant="subtle" className="flex-1" onClick={() => startAccount('signin')}>
+            Sign in
+          </Button>
+        </div>
+      </div>
+    )
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-3.5">
+        <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-accent text-lg font-semibold uppercase text-on-accent">
+          {email.charAt(0) || '?'}
+        </div>
+        <div className="min-w-0">
+          <div className="truncate text-[15px] font-semibold">{email}</div>
+          <div className="mt-0.5 text-[13px] leading-snug text-muted">{syncStatusText(sync)}</div>
+        </div>
+      </div>
+      <div className="flex gap-3">
+        <Button variant="subtle" className="flex-1" onClick={() => void db.cloud.sync({ purpose: 'pull', wait: false })}>
+          Sync now
+        </Button>
+        <Button
+          variant="subtle"
+          className="flex-1"
+          onClick={async () => {
+            if (
+              await confirm({
+                title: 'Sign out?',
+                message: 'Your chart stays safe in your account, and is removed from this device. Sign in again to bring it back.',
+                confirmLabel: 'Sign out',
+              })
+            )
+              await signOut()
+          }}
+        >
+          Sign out
+        </Button>
+      </div>
+      <button
+        className="min-h-10 self-start text-[13px] font-medium text-[oklch(0.62_0.2_25)]"
+        onClick={async () => {
+          if (!(await confirm({ title: 'Delete your account?', message: 'Your goal, targets, habits, check-ins and reflections will be permanently deleted from your account and every device signed in to it. Export a backup first if you might want them.', confirmLabel: 'Continue', danger: true }))) return
+          if (!(await confirm({ title: 'Delete everything for good?', message: 'This cannot be undone.', confirmLabel: 'Delete account', danger: true }))) return
+          const r = await deleteAccount()
+          if (r === 'offline') toast('You’re offline. Connect to the internet and try again.')
+          if (r === 'pending') toast('Deleted from this device. It will be removed from your account when it next connects; then delete again to sign out.')
+        }}
+      >
+        Delete account
+      </button>
     </div>
   )
 }

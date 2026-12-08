@@ -5,9 +5,10 @@ You set one central goal, up to eight supporting targets around it, and up to ei
 habits for each target. Every night before bed you tick off what you did. The
 Insights page shows how consistent you've been as a red-to-green heatmap.
 
-Ninefold is an installable Progressive Web App. It has no backend of its own and no
-analytics. Everything is stored on your device in IndexedDB. Optional sync between
-your devices runs through your own [Dexie Cloud](https://dexie.org/cloud/) database.
+Ninefold is an installable Progressive Web App and an Android app. It has no analytics.
+Without an account everything stays on your device in IndexedDB; an optional free
+account (email sign-in code, no password) backs your chart up and syncs it between
+devices through [Dexie Cloud](https://dexie.org/cloud/).
 
 ## Features
 
@@ -34,6 +35,9 @@ your devices runs through your own [Dexie Cloud](https://dexie.org/cloud/) datab
   You can change the cutoff in Settings.
 - **Insights**: a month or year heatmap, a per-day breakdown, streaks, per-target
   bars over 7, 30 or 90 days, weekly and monthly habit history, and a weekly review.
+- **Accounts (optional)**: create one at the end of set-up or in Settings → Account.
+  Sign-in is by a one-time code sent to your email. Sign out, or delete the account and
+  its data, from the same place.
 - **Settings**: Light, Dark or System theme, a nightly reminder time (as a calendar
   event and/or app notification), JSON export and import, archived items, and reset.
 - Works fully offline after the first visit, with a "New version available" prompt
@@ -95,7 +99,7 @@ worker.
   `NINEFOLD_KEYSTORE_PASSWORD`, `NINEFOLD_KEY_ALIAS` and `NINEFOLD_KEY_PASSWORD` (an upload
   key) and the workflow also produces a signed `.aab` for the Play Console.
 - The app id is `app.ninefold.mandala`. It can change until the first Play upload, never after.
-- The version comes from `package.json` (1.6.5 → version code 10605). Bump it before each
+- The version comes from `package.json` (1.7.0 → version code 10700). Bump it before each
   Play release.
 - After changing the icon design, `npm run icons` regenerates the web and Android icons.
 
@@ -121,50 +125,55 @@ later). Turn on **Daily reminder** in Settings from the installed app.
 
 ## Your data
 
-- All data lives in IndexedDB on the device you use. Unless you turn on sync, it is
-  never sent anywhere.
+- All data lives in IndexedDB on the device you use. Unless you create an account or
+  sign in, it is never sent anywhere.
 - Use **Settings → Export JSON** to download a backup, and **Import** to restore one.
   Ninefold reminds you if you haven't exported in 30 days.
 - Clearing your browser's site data, or deleting the installed app, erases your data.
   Export first.
 
-### Sync across devices (optional)
+### Accounts and sync (optional)
 
-Sync uses [Dexie Cloud](https://dexie.org/cloud/), the hosted sync service for the
-Dexie database Ninefold already uses. Your data is stored in a database you create;
-sign-in is by an emailed one-time code. Ninefold keeps working offline and syncs when
-it can.
+Accounts use [Dexie Cloud](https://dexie.org/cloud/), the hosted sync service for the
+Dexie database Ninefold already uses. The service address is built in (`CLOUD_URL` in
+`src/db/db.ts`, or override it with a `VITE_SYNC_URL` build variable), so people only
+choose **Create account** or **Sign in** and enter their email and the code they're sent.
+Ninefold keeps working offline and syncs when it can. Until someone creates an account,
+the sync add-on isn't started at all and nothing leaves the device.
 
-1. Create a database (needs Node.js, once):
+Running your own copy needs your own database (Node.js, once):
 
-   ```bash
-   npx dexie-cloud create
-   ```
+```bash
+npx dexie-cloud create
+```
 
-   It asks for your email, sends a code, and prints the database address, e.g.
-   `https://zabc123.dexie.cloud`. It also saves `dexie-cloud.json` and `dexie-cloud.key`
-   in the current folder. Keep the key private and never commit it.
-2. Allow the app's address to use it (from the same folder):
+```bash
+npx dexie-cloud whitelist https://<your-user>.github.io
+```
 
-   ```bash
-   npx dexie-cloud whitelist https://<your-user>.github.io
-   ```
+```bash
+npx dexie-cloud whitelist https://app.ninefold.mandala
+```
 
-3. On each device, open **Settings → Sync across devices → Set up**, paste the address,
-   and sign in with the same email. On a new device, use **Already using Ninefold on
-   another device?** on the welcome screen instead of setting up a new chart.
+The second address is the Android app's own (set by `server.hostname` in
+`capacitor.config.ts`). `create` saves `dexie-cloud.json` and `dexie-cloud.key` in the
+current folder: keep the key private and never commit it.
 
-Optionally, save the address as a repository variable named `SYNC_URL` (Settings →
-Secrets and variables → Actions → Variables) and redeploy. It is then built in, so
-devices only need to sign in. The address ends up in the public JavaScript, so anyone
-who finds your site could create an account in your database (they'd only see their own
-data, but would use up your free-tier seats).
+The branded sign-in email lives in `dexie-cloud/email-templates/`. Pushing it
+(`npx dexie-cloud templates push`) needs a paid Dexie Cloud plan; until then the emails
+use Dexie's default wording.
+
+Seats: new users start on a Dexie Cloud evaluation that runs out after 14 days of
+syncing unless they're made permanent production users. The free plan includes 3
+production users; more need a paid plan.
 
 What syncs: your goal, targets, habits, check-ins, reflections, when a new day starts and
-your start date. What stays per
-device: theme, reminder time and other settings. **Reset all data** while signed in
-erases the data on every synced device. **Stop syncing** keeps a device's data and
-just disconnects it.
+your start date. What stays per device: theme, reminder time and other settings.
+**Reset all data** while signed in erases the data on every synced device. **Sign out**
+removes the chart from that device (it stays in the account). **Delete account** erases
+the account's data everywhere and signs out.
+
+The privacy policy is `public/privacy.html`, published at `/ninefold/privacy.html`.
 
 ### About reminders
 

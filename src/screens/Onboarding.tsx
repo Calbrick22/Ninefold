@@ -9,8 +9,8 @@ import { suggestTargets } from '../lib/suggestions'
 import { NfIcon } from '../lib/icons'
 import { MAX_TARGETS } from '../db/types'
 import { isIOS, isStandalone } from '../lib/platform'
-import { db } from '../db/db'
-import { SyncSetupSheet, markJoining, signIn, useSync } from '../components/Sync'
+import { startAccount, useSync } from '../components/Sync'
+import { CloudIcon } from '../components/Icons'
 
 const slide = {
   initial: (dir: number) => ({ opacity: 0, x: dir * 40 }),
@@ -28,28 +28,32 @@ export function Onboarding() {
   const [names, setNames] = useState<string[]>(targets.map((t) => t.title))
   const [draft, setDraft] = useState('')
   const sync = useSync()
-  const [setupSync, setSetupSync] = useState(false)
-
-  const joinFromAnotherDevice = () => {
-    if (!sync.enabled) return setSetupSync(true)
-    markJoining()
-    if (!sync.signedIn) void signIn()
-    else void db.cloud.sync({ purpose: 'pull', wait: false })
-  }
+  // Last step offers an account, unless this device is already signed in.
+  const steps = sync.signedIn ? 3 : 4
 
   const go = (n: number) => {
     setDir(n > step ? 1 : -1)
     setStep(n)
   }
 
-  const finish = async () => {
+  const save = async () => {
     if (title.trim()) await saveGoal({ title: title.trim(), description: why.trim() || undefined, targetDate: goal?.targetDate })
     if (targets.length === 0) {
       const all = [...names, draft].map((n) => n.trim()).filter(Boolean).slice(0, MAX_TARGETS)
       for (let i = 0; i < all.length; i++) await saveTarget({ title: all[i], position: i })
     }
     await updateSettings({ onboarded: true })
+  }
+
+  const finish = async () => {
+    await save()
     navigate('/')
+  }
+
+  const finishWithAccount = async () => {
+    await save()
+    location.hash = '#/'
+    startAccount('create')
   }
 
   const skip = async () => {
@@ -66,14 +70,16 @@ export function Onboarding() {
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-6" style={{ paddingTop: 'max(env(safe-area-inset-top), 16px)', paddingBottom: 'max(env(safe-area-inset-bottom), 20px)' }}>
       <div className="flex items-center justify-between py-2">
-        <div className="flex gap-1.5" aria-label={`Step ${step + 1} of 3`}>
-          {[0, 1, 2].map((i) => (
+        <div className="flex gap-1.5" aria-label={`Step ${step + 1} of ${steps}`}>
+          {Array.from({ length: steps }, (_, i) => (
             <motion.span key={i} className="h-1.5 rounded-full bg-accent" animate={{ width: i === step ? 24 : 8, opacity: i <= step ? 1 : 0.3 }} />
           ))}
         </div>
-        <button onClick={skip} className="min-h-11 px-2 text-sm font-medium text-muted">
-          Skip, I'll do it later
-        </button>
+        {step < 3 && (
+          <button onClick={skip} className="min-h-11 px-2 text-sm font-medium text-muted">
+            Skip, I'll do it later
+          </button>
+        )}
       </div>
 
       <div className="relative flex flex-1 flex-col justify-center">
@@ -167,6 +173,20 @@ export function Onboarding() {
               )}
             </motion.div>
           )}
+          {step === 3 && (
+            <motion.div key="account" custom={dir} variants={slide} initial="initial" animate="animate" exit="exit" transition={{ type: 'spring', stiffness: 300, damping: 30 }}>
+              <div className="mx-auto grid h-20 w-20 place-items-center rounded-[28px] bg-accent-soft text-accent">
+                <CloudIcon size={38} />
+              </div>
+              <p className="mt-8 text-[13px] font-semibold uppercase tracking-[0.14em] text-accent">Keep it safe</p>
+              <h1 className="mt-2 text-[30px] font-bold leading-tight tracking-tight">Save your chart to a free account</h1>
+              <p className="mt-3 text-[16px] leading-relaxed text-muted">
+                Your chart is backed up and stays in step on your phone, tablet and computer. There's no password: we email you a code
+                when you sign in.
+              </p>
+              <p className="mt-3 text-[14px] leading-relaxed text-faint">Prefer to keep everything on this device? That works too, and you can create an account later in Settings.</p>
+            </motion.div>
+          )}
         </AnimatePresence>
       </div>
 
@@ -180,24 +200,42 @@ export function Onboarding() {
           <Button className="flex-1" onClick={() => go(step + 1)}>
             {step === 0 ? 'Get started' : title.trim() ? 'Next' : 'Skip this step'}
           </Button>
+        ) : step === 2 && steps === 4 ? (
+          <Button className="flex-1" onClick={() => go(3)}>
+            Next
+          </Button>
+        ) : step === 3 ? (
+          <Button className="flex-1" onClick={finishWithAccount}>
+            Create free account
+          </Button>
         ) : (
           <Button className="flex-1" onClick={finish}>
             Open my chart
           </Button>
         )}
       </div>
+      {step === 3 && (
+        <button onClick={finish} className="mt-3 min-h-11 text-sm font-medium text-muted">
+          Not now, open my chart
+        </button>
+      )}
       {step === 0 && isIOS() && !isStandalone() && (
         <p className="mt-4 rounded-2xl bg-accent-soft px-4 py-3 text-[13px] leading-relaxed text-accent">
           On iPhone, add Ninefold to your Home Screen first (Share → Add to Home Screen) and set it up from there. The Home Screen app
           keeps its own data, separate from Safari.
         </p>
       )}
-      {step === 0 && (
-        <button onClick={joinFromAnotherDevice} className="mt-3 min-h-11 text-sm font-medium text-muted">
-          {sync.enabled && !sync.signedIn ? 'Sign in to sync your chart from another device' : 'Already using Ninefold on another device? Sync it here'}
-        </button>
-      )}
-      <SyncSetupSheet open={setupSync} onClose={() => setSetupSync(false)} fromOnboarding />
+      {step === 0 &&
+        (sync.signedIn ? (
+          <p className="mt-4 text-center text-[13px] text-muted">
+            Signed in as {sync.user?.email ?? sync.user?.userId}.{' '}
+            {sync.state?.phase === 'in-sync' ? 'No chart in this account yet, so let’s make one.' : 'Fetching your chart…'}
+          </p>
+        ) : (
+          <button onClick={() => startAccount('signin', { joining: true })} className="mt-3 min-h-11 text-sm font-medium text-muted">
+            Already have an account? <span className="font-semibold text-accent">Sign in</span>
+          </button>
+        ))}
     </div>
   )
 }

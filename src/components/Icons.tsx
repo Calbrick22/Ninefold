@@ -106,3 +106,9 @@ export const SparkIcon = (p: P) => (
     <path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8" />
   </Svg>
 )
+export const CloudIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M7 18.5h10.2a4.3 4.3 0 0 0 .6-8.56A6 6 0 0 0 6.3 11.1 3.7 3.7 0 0 0 7 18.5Z" />
+    <path d="m9.5 14 2 2 3.5-3.8" />
+  </Svg>
+)
