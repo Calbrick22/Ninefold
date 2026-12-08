@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Ninefold</string>
+    <string name="title_activity_main">Ninefold</string>
+    <string name="package_name">app.ninefold.mandala</string>
+    <string name="custom_url_scheme">app.ninefold.mandala</string>
+</resources>

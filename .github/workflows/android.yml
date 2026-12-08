@@ -1,0 +1,79 @@
+name: Android app
+
+# Builds the Android app (Capacitor) on every push to main, or by hand from the Actions tab.
+# - Always: a debug APK you can install directly on a phone (artifact "ninefold-debug-apk").
+# - When the signing secrets are set: a signed release bundle (.aab) for Google Play
+#   (artifact "ninefold-play-bundle").
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - run: npm ci
+
+      - name: Test
+        run: npm test
+
+      - name: Build the web app for Android and copy it into the project
+        run: npm run build:app
+        env:
+          # Optional built-in sync address, as for the website.
+          VITE_SYNC_URL: ${{ vars.SYNC_URL }}
+
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ninefold-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Build signed Play bundle
+        id: release
+        working-directory: android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.NINEFOLD_KEYSTORE_BASE64 }}
+          NINEFOLD_KEYSTORE_PASSWORD: ${{ secrets.NINEFOLD_KEYSTORE_PASSWORD }}
+          NINEFOLD_KEY_ALIAS: ${{ secrets.NINEFOLD_KEY_ALIAS }}
+          NINEFOLD_KEY_PASSWORD: ${{ secrets.NINEFOLD_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "No signing secrets yet: skipping the Play bundle."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          NINEFOLD_KEYSTORE="$RUNNER_TEMP/upload.jks" ./gradlew --no-daemon bundleRelease
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.release.outputs.built == 'true'
+        with:
+          name: ninefold-play-bundle
+          path: android/app/build/outputs/bundle/release/app-release.aab

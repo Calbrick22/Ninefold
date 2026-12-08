@@ -7,7 +7,10 @@ import pkg from './package.json' with { type: 'json' }
 
 // GitHub Pages serves this project from /ninefold/. The deploy workflow passes the
 // exact path reported by actions/configure-pages, so a differently-cased repo name works too.
-const rawBase = process.env.BASE_PATH || '/ninefold/'
+// The Android/iOS app (NATIVE=1) serves from the root and gets updates from the store, so
+// it skips the service worker.
+const native = process.env.NATIVE === '1'
+const rawBase = native ? '/' : process.env.BASE_PATH || '/ninefold/'
 const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`
 
 export default defineConfig({
@@ -17,6 +20,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
+      disable: native,
       registerType: 'prompt',
       injectRegister: false,
       manifest: {

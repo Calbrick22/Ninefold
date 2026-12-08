@@ -73,6 +73,32 @@ works. To build for a different path locally, set `BASE_PATH=/something/`.
 Routing uses hash URLs (`#/insights`), so refreshes and deep links work on GitHub Pages
 without a 404 fallback.
 
+## Android app
+
+The same code is wrapped as a native Android app with [Capacitor](https://capacitorjs.com/)
+(`capacitor.config.ts`, `android/`). In the app, reminders are real scheduled
+notifications that fire even when Ninefold is closed, Export opens the share sheet, and
+the back button works as expected. Updates come from the store, so there's no service
+worker.
+
+- **Build in the cloud:** the *Android app* workflow (`.github/workflows/android.yml`)
+  runs on every push to `main`, or from the Actions tab. Download the
+  `ninefold-debug-apk` artifact and install it on a phone (allow "install unknown apps").
+- **Build locally:** needs Node 24+, JDK 21 and the Android SDK (Android Studio).
+
+  ```bash
+  npm run build:app
+  ```
+
+  then open `android/` in Android Studio, or run `cd android && ./gradlew assembleDebug`.
+- **Google Play:** set the repository secrets `NINEFOLD_KEYSTORE_BASE64`,
+  `NINEFOLD_KEYSTORE_PASSWORD`, `NINEFOLD_KEY_ALIAS` and `NINEFOLD_KEY_PASSWORD` (an upload
+  key) and the workflow also produces a signed `.aab` for the Play Console.
+- The app id is `app.ninefold.mandala`. It can change until the first Play upload, never after.
+- The version comes from `package.json` (1.6.5 → version code 10605). Bump it before each
+  Play release.
+- After changing the icon design, `npm run icons` regenerates the web and Android icons.
+
 ## Install on your phone
 
 ### iPhone or iPad (Safari)

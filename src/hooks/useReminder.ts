@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { updateSettings } from '../db/actions'
 import type { AppData } from './useAppData'
 import { notificationsSupported } from '../lib/platform'
+import { isNative, scheduleNativeReminders } from '../lib/native'
 
 /**
  * Local daily reminder. Ninefold has no server, so there is no push: the reminder is
@@ -10,7 +11,13 @@ import { notificationsSupported } from '../lib/platform'
  */
 export function useReminder({ settings, today, notes }: Pick<AppData, 'settings' | 'today' | 'notes'>) {
   const done = !!notes.find((n) => n.date === today)?.doneAt
+  // In the Android/iOS app: real scheduled notifications that fire even when it's closed.
   useEffect(() => {
+    if (!isNative) return
+    void scheduleNativeReminders({ enabled: settings.reminderEnabled, time: settings.reminderTime, today, doneToday: done }).catch(() => {})
+  }, [settings.reminderEnabled, settings.reminderTime, today, done])
+  useEffect(() => {
+    if (isNative) return
     if (!settings.reminderEnabled || !notificationsSupported() || Notification.permission !== 'granted') return
     if (done || settings.lastReminderOn === today) return
     const [hh, mm] = settings.reminderTime.split(':').map(Number)

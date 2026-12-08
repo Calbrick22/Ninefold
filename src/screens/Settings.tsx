@@ -1,4 +1,5 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { isNative, nativeNotificationPermission, requestNativeNotifications, shareFile } from '../lib/native'
 import { format, formatDistanceToNow } from 'date-fns'
 import { motion } from 'framer-motion'
 import { useAppData } from '../hooks/useAppData'
@@ -72,7 +73,12 @@ export function SettingsScreen() {
   const [troubleshoot, setTroubleshoot] = useState(false)
   const { confirm, toast } = useFeedback()
   const fileRef = useRef<HTMLInputElement>(null)
-  const [permission, setPermission] = useState(() => (notificationsSupported() ? Notification.permission : 'denied'))
+  const [permission, setPermission] = useState<NotificationPermission | 'prompt'>(() =>
+    isNative ? 'default' : notificationsSupported() ? Notification.permission : 'denied',
+  )
+  useEffect(() => {
+    if (isNative) void nativeNotificationPermission().then((p) => setPermission(p === 'prompt' ? 'default' : p))
+  }, [])
 
   const archivedTargets = allTargets.filter((t) => t.archived)
   const archivedHabits = allHabits.filter((h) => h.archived)
@@ -82,6 +88,12 @@ export function SettingsScreen() {
 
   const toggleReminder = async (on: boolean) => {
     if (!on) return updateSettings({ reminderEnabled: false })
+    if (isNative) {
+      const ok = await requestNativeNotifications()
+      setPermission(ok ? 'granted' : 'denied')
+      if (!ok) return toast('Notifications are turned off for Ninefold. Turn them on in your phone’s Settings → Apps → Ninefold.')
+      return updateSettings({ reminderEnabled: true })
+    }
     if (!notificationsSupported()) return toast('Notifications are not supported here.')
     const p = await Notification.requestPermission()
     setPermission(p)
@@ -110,11 +122,22 @@ export function SettingsScreen() {
 
   const doExport = async () => {
     const data = await exportData()
+    const name = `ninefold-backup-${format(new Date(), 'yyyy-MM-dd')}.json`
+    if (isNative) {
+      try {
+        await shareFile(name, JSON.stringify(data, null, 2), 'Ninefold backup')
+        await updateSettings({ lastExportAt: Date.now() })
+      } catch (e) {
+        // Closing the share sheet without choosing anything isn't an error worth showing.
+        if (!/cancel/i.test(String(e))) toast('Could not export the backup.')
+      }
+      return
+    }
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `ninefold-backup-${format(new Date(), 'yyyy-MM-dd')}.json`
+    a.download = name
     document.body.appendChild(a)
     a.click()
     a.remove()
@@ -182,6 +205,7 @@ export function SettingsScreen() {
               onChange={(e) => e.target.value && updateSettings({ reminderTime: e.target.value, lastReminderOn: undefined })}
             />
           </Row>
+          {!isNative && (
           <Row
             title="Add to my calendar"
             hint="The most reliable option: a repeating daily event with an alert at this time. It fires even when Ninefold is closed, and tapping it brings you back here."
@@ -190,10 +214,15 @@ export function SettingsScreen() {
               Add
             </Button>
           </Row>
+          )}
           <Row
-            title="App notifications"
+            title={isNative ? 'Notifications' : 'App notifications'}
             hint={
-              iosBrowser
+              isNative
+                ? permission === 'denied'
+                  ? 'Notifications are turned off for Ninefold. Turn them on in your phone’s Settings → Apps → Ninefold.'
+                  : 'A reminder at this time each night, even when Ninefold is closed. Skipped if you have already checked in.'
+                : iosBrowser
                 ? 'On iPhone, notifications need Ninefold installed: tap Share → Add to Home Screen, open it from there, then turn this on.'
                 : !notificationsSupported()
                   ? 'This browser does not support notifications. Use the calendar option instead.'
