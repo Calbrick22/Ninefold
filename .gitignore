@@ -13,3 +13,4 @@ dexie-cloud.key
 release-keys/
 *.keystore
 *.jks
+.mockups/
