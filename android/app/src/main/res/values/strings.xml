@@ -4,4 +4,10 @@
     <string name="title_activity_main">Ninefold</string>
     <string name="package_name">app.ninefold.mandala</string>
     <string name="custom_url_scheme">app.ninefold.mandala</string>
+    <string name="widget_tonight_label">Tonight</string>
+    <string name="widget_tonight_description">Tonight\'s check-in progress and your streak</string>
+    <string name="widget_mandala_label">Mandala</string>
+    <string name="widget_mandala_description">Your eight targets on the 3×3 chart, coloured by the last 7 days</string>
+    <string name="widget_week_label">Week</string>
+    <string name="widget_week_description">Your goal, the last 7 days and your streak, with a check-in button</string>
 </resources>

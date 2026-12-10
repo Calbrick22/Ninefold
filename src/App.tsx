@@ -3,6 +3,7 @@ import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-d
 import { AppDataProvider, useAppData } from './hooks/useAppData'
 import { useApplyTheme } from './hooks/useTheme'
 import { useReminder } from './hooks/useReminder'
+import { useWidgets } from './hooks/useWidgets'
 import { Background } from './components/Background'
 import { TabBar } from './components/TabBar'
 import { FeedbackProvider } from './components/Feedback'
@@ -21,6 +22,7 @@ function Shell() {
   const location = useLocation()
   useApplyTheme(data.settings.theme)
   useReminder(data)
+  useWidgets(data)
 
   // Existing users (e.g. after an import) never see onboarding.
   // A device that joined by sign-in already has a chart, so skip the introduction there too.

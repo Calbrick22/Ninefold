@@ -13,3 +13,12 @@ describe('parentRoute', () => {
     expect(parentRoute('#/reflect/2026-12-08')).toBe('/checkin')
   })
 })
+
+import { routeOfLink } from './native'
+describe('routeOfLink', () => {
+  it('maps widget links to screens', () => {
+    expect(routeOfLink('ninefold://checkin')).toBe('/checkin')
+    expect(routeOfLink('ninefold://chart')).toBe('/')
+    expect(routeOfLink('https://example.com')).toBeUndefined()
+  })
+})

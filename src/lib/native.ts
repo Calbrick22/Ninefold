@@ -1,4 +1,4 @@
-import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core'
+import { Capacitor, registerPlugin, SystemBars, SystemBarsStyle } from '@capacitor/core'
 import { App } from '@capacitor/app'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { addDaysKey } from './dates'
@@ -91,4 +91,35 @@ export function onNotificationTap(go: (route: string) => void) {
     const route = (e.notification.extra as { route?: string } | undefined)?.route
     if (route) go(route)
   })
+}
+
+// ── Home-screen widgets (Android) ───────────────────────────────────────
+
+interface WidgetBridgePlugin {
+  /** Saves the widgets' data (JSON) and redraws every Ninefold widget on the home screen. */
+  update(options: { snapshot: string }): Promise<void>
+}
+const WidgetBridge = registerPlugin<WidgetBridgePlugin>('WidgetBridge')
+
+export function updateWidgets(snapshot: string) {
+  if (!isNative) return
+  void WidgetBridge.update({ snapshot }).catch(() => {})
+}
+
+/** ninefold://checkin → /checkin, ninefold://chart → / */
+export function routeOfLink(url: string): string | undefined {
+  const m = /^ninefold:\/\/([a-z]+)/i.exec(url)
+  if (!m) return undefined
+  return m[1] === 'checkin' ? '/checkin' : m[1] === 'insights' ? '/insights' : '/'
+}
+
+/** Widgets open the app with a ninefold:// link; go to the screen it names. */
+export function onDeepLink(go: (route: string) => void) {
+  if (!isNative) return
+  const handle = (url?: string) => {
+    const route = url ? routeOfLink(url) : undefined
+    if (route) go(route)
+  }
+  void App.addListener('appUrlOpen', (e) => handle(e.url))
+  void App.getLaunchUrl().then((r) => handle(r?.url)).catch(() => {})
 }

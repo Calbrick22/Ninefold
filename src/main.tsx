@@ -4,10 +4,11 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import './index.css'
-import { installNativeHandlers, onNotificationTap } from './lib/native'
+import { installNativeHandlers, onDeepLink, onNotificationTap } from './lib/native'
 
 installNativeHandlers()
 onNotificationTap((route) => (location.hash = `#${route}`))
+onDeepLink((route) => (location.hash = `#${route}`))
 
 // Ask the browser to keep IndexedDB data even under storage pressure.
 navigator.storage?.persist?.().catch(() => {})
